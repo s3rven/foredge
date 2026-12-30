@@ -1,0 +1,19 @@
+name: Checks
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: sudo apt-get update && sudo apt-get install -y desktop-file-utils ffmpeg imagemagick jq shellcheck
+      - run: shellcheck -x -P . -P lib foredge install.sh lib/*.sh ui/shaders/*.sh examples/matugen/post-apply.sh
+      - run: python3 -m unittest discover tests
+      - run: node tests/test_library.mjs
+      - run: desktop-file-validate share/foredge.desktop

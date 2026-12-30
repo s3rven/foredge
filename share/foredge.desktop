@@ -1,0 +1,20 @@
+[Desktop Entry]
+Type=Application
+Name=Foredge
+GenericName=Wallpaper Picker
+Comment=Leaf through your wallpapers full screen
+Exec=@BIN@
+Icon=foredge
+Terminal=false
+StartupNotify=false
+Categories=Utility;DesktopSettings;
+Keywords=wallpaper;background;theme;
+Actions=random;previous;
+
+[Desktop Action random]
+Name=Random Wallpaper
+Exec=@BIN@ random
+
+[Desktop Action previous]
+Name=Previous Wallpaper
+Exec=@BIN@ previous

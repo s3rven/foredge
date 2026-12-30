@@ -1,0 +1,19 @@
+# editor / OS cruft
+*.swp
+*~
+.DS_Store
+
+# node
+node_modules/
+dist/
+
+# python
+__pycache__/
+
+# local settings, diagnostics and release output
+.env
+.env.*
+!.env.example
+*.log
+release/
+.pytest_cache/
