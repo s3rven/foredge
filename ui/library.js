@@ -23,7 +23,7 @@ function familyOf(hex) {
 const SMALL = new Set("a an and as at by for from in into of on or over the to under with".split(" "));
 
 function readableName(name) {
-    const base = name.replace(/\.(jpe?g|png|webp|mp4|webm|mkv)$/i, "").replace(/[-_]?[0-9a-f]{16,}$/i, "");
+    const base = name.replace(/\.(jpe?g|png|webp|gif|avif|jxl|mp4|webm|mkv)$/i, "").replace(/[-_]?[0-9a-f]{16,}$/i, "");
     if (/^wallhaven-[a-z0-9]{6}$/i.test(base)) return "";
     if (/^(ChatGPT Image|Screenshot)\b/i.test(base)) return "";
     if (/^(IMG|DSC|PXL|wp)[\s_-]?\d/i.test(base)) return "";
@@ -111,9 +111,11 @@ function collapse(items) {
     return items.filter((w, i) => kept.get(roots[i]) === w);
 }
 
-// Every variant in one item's stack, the original first.
-function stack(items, item) {
-    const roots = rootsOf(items), root = roots[items.indexOf(item)];
+// Every variant in the stack of the picture at `path`, the original first.
+function stack(items, path) {
+    const at = items.findIndex(w => w.path === path);
+    if (at < 0) return [];
+    const roots = rootsOf(items), root = roots[at];
     return items.filter((w, i) => roots[i] === root).sort((a, b) => (b.path === root) - (a.path === root) || a.name.localeCompare(b.name));
 }
 

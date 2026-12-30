@@ -16,6 +16,8 @@ Item {
     property real shown: ready ? 1 : 0
     Behavior on shown { NumberAnimation { duration: 300; easing.type: Easing.InOutQuad } }
     property int hovered: -1
+    property bool cornered: false // the pointer is on the corner that folds
+    property bool calm: false     // no big movement: pages change at once
     property size pixels
     property real ink: 0
     property vector2d reach: Qt.vector2d(1, 1)
@@ -62,7 +64,13 @@ Item {
         return Math.max(0, Math.min(count - 1, Math.round(position + way * (spread * r / (1 - r) + 0.5))));
     }
 
+    // The front page's top right corner, where a click folds it.
+    function inCorner(px, py) {
+        return open === 1 && count > 0 && py < 90 && itemAt(px, py) === index && px > edgeAt(edge(index - position + 0.5), py) - 90;
+    }
+
     onIndexChanged: {
+        if (calm && !held) { position = index; velocity = 0; return; }
         // A long way becomes a short riffle; the pages between would only flicker past.
         const far = index - position;
         if (Math.abs(far) > 9) position = index - Math.sign(far) * 9;
@@ -177,6 +185,7 @@ Item {
                 asynchronous: true
                 // Without a thumbnail yet: the picture itself, but never at its full size.
                 readonly property bool raw: blade.item !== null && blade.item.thumb === blade.item.path
+                autoTransform: true
                 fillMode: Image.PreserveAspectCrop
                 sourceSize: raw ? Qt.size(800, 500) : Qt.size(0, 0)
                 source: blade.item && !(raw && blade.item.live) ? blades.url(blade.item.thumb) : ""
@@ -185,6 +194,7 @@ Item {
                 id: highImage
                 visible: false
                 asynchronous: true
+                autoTransform: true
                 fillMode: Image.PreserveAspectCrop
                 sourceSize: blades.pixels
                 // A clip has a full-size still next to its thumbnail.
@@ -227,7 +237,9 @@ Item {
                 Behavior on light { NumberAnimation { duration: 140 } }
                 property real ink: blades.ink
                 property vector2d reach: blades.reach
-                property real folded: blade.item && blades.favourites.has(blade.item.path) ? 1 : 0
+                readonly property bool starred: blade.item !== null && blades.favourites.has(blade.item.path)
+                readonly property bool lifted: blades.cornered && blade.at === blades.index
+                property real folded: starred ? lifted ? 0.8 : 1 : lifted ? 0.4 : 0
                 Behavior on folded { enabled: blades.shown === 1; NumberAnimation { duration: 260; easing.type: Easing.OutQuint } }
                 property real ear: 74 * folded * blade.front * blades.open
                 property color paper: blades.accent

@@ -45,9 +45,12 @@ assert.equal(titled("-late-night.png"), "Late Night");
 assert.deepEqual(plain(items.filter((w) => w.live).map((w) => w.name)), ["rain.mp4"]);
 
 assert.deepEqual(names(ui.collapse(items)), ["red_road.jpg", "night-snow-red-v2.png", "old-tree.jpg", "teal b.png", "wallhaven-abc123.jpg", "rain.mp4", "lavender.png", "fyfx4t95fn9h1.jpg", "dim.png", "no-colour.png"], "a stack shows the variant on the desktop");
-assert.deepEqual(names(ui.stack(items, at("night-snow-red-v2.png"))),
+assert.deepEqual(names(ui.stack(items, at("night-snow-red-v2.png").path)),
   ["night-snow.png", "night-snow-red-v2.png", "night-snow-red.png"], "a stack opens with the original first");
-assert.equal(ui.stack(items, at("lavender.png")).length, 1);
+assert.equal(ui.stack(items, at("lavender.png").path).length, 1);
+assert.deepEqual(plain(ui.stack(items, "/w/gone.png")), [], "a picture that left the library has no stack");
+const reread = ui.parse(rows.map((w) => line(w, current)).join("\n") + "\n", catalogue, dir);
+assert.equal(ui.stack(reread, at("night-snow.png").path).length, 3, "found by path, not by object: a rescan makes new ones");
 
 // Tried for under 15 s is not used; the log writes +0200, which Qt cannot read.
 const time = (s) => `2026-12-01T10:00:${String(s).padStart(2, "0")}+0200`;

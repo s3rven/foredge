@@ -12,8 +12,8 @@ Item {
     property color faint: "grey"
     readonly property real at: book.edge(book.index - book.position - 0.5)
     readonly property vector2d reach: Qt.vector2d(wide, tall)
-    property real wide: (column.width + 100) / 0.6
-    property real tall: (column.height + 54) / 0.6
+    property real wide: (column.width + 100) / 0.5
+    property real tall: (column.height + 54) / 0.5
     Behavior on wide { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
     Behavior on tall { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
     anchors.fill: parent

@@ -87,6 +87,7 @@ ShellRoot {
         id: refill
         property int left: -1
         property int still: 0
+        property string seen: ""
         command: ["bash", root.backend + "/scan-wallpapers.sh", root.directory]
         environment: ({ WALLPAPER_PICKER_CACHE_ONLY: "1" })
         stdout: StdioCollector {
@@ -97,12 +98,15 @@ ShellRoot {
                 refill.left = now;
                 // A damaged file never gets one; do not ask for it forever.
                 if ((now === 0 || refill.still > 12) && !root.stacked && !root.pending) {
-                    root.relist(text, root.item ? root.item.path : "");
+                    if (text !== root.loaded) root.relist(text, root.item ? root.item.path : "");
                     return;
                 }
-                root.library = Library.parse(text, catalogueFile.text(), root.directory);
-                root.items = Library.refreshed(root.items, root.library);
-                blades.items = root.items;
+                if (text !== refill.seen) {
+                    refill.seen = text;
+                    root.library = Library.parse(text, catalogueFile.text(), root.directory);
+                    root.items = Library.refreshed(root.items, root.library);
+                    blades.items = root.items;
+                }
                 filling.start();
             }
         }
@@ -119,6 +123,7 @@ ShellRoot {
     Image {
         visible: false
         asynchronous: true
+        autoTransform: true
         fillMode: Image.PreserveAspectCrop
         sourceSize: blades.pixels
         source: {
@@ -131,6 +136,7 @@ ShellRoot {
     function load(text) {
         const path = stage.opened && item ? item.path : currentFile.text().trim();
         loaded = text;
+        if (!currentFile.text().trim()) blades.ready = true; // nothing was ever set: no picture to wait for
         library = Library.parse(text, catalogueFile.text(), directory);
         favourites = new Set(favouritesFile.text().split("\n").filter(Boolean));
         rows = Library.collections(library, favourites, historyFile.text(), Date.now());
@@ -149,6 +155,8 @@ ShellRoot {
         rows = Library.collections(library, favourites, historyFile.text(), Date.now());
         row = Math.max(0, rows.findIndex(r => r.name === name));
         stacked = false;
+        if (!library.length) { giveUp(); return; }
+        if (!matches().length) forget();
         swap(matches(), path);
     }
 
@@ -173,12 +181,19 @@ ShellRoot {
 
     // Shows a set of pages, open at `path` when it is there.
     function show(list, path) {
-        const at = list.length ? Math.max(0, list.findIndex(w => w.path === path)) : -1;
+        let at = list.findIndex(w => w.path === path);
+        if (at < 0 && path) { // a variant: open at the page it is stacked under
+            const kin = new Set(Library.stack(library, path).map(w => w.path));
+            at = list.findIndex(w => kin.has(w.path));
+        }
+        at = list.length ? Math.max(0, at) : -1;
+        // The same picture stays in front: so does the colour chosen for it.
+        const kept = paletteTouched && item && at >= 0 && list[at].path === item.path;
         items = list;
         blades.items = list;
         blades.place(Math.max(0, at));
         index = at;
-        dress();
+        if (!kept) dress();
         blades.resting = at;
         rest.restart(); // colours nobody has asked for yet are worked out here too
     }
@@ -189,6 +204,7 @@ ShellRoot {
         if (!items.length || leaving) return;
         to = Math.max(0, Math.min(items.length - 1, to));
         spelling = false;
+        if (missed) { query = matched; missed = false; matches(); } // leafing drops the letters that found nothing
         if (to === index) return;
         index = to;
         blades.index = to;
@@ -210,7 +226,7 @@ ShellRoot {
     function dress() {
         paletteTouched = false;
         paletteScan.asked = paletteScan.running ? paletteScan.asked : "";
-        if (!item) return;
+        if (!item) { palettes = []; return; }
         const cached = item.thumb.replace(/\.jpg$/, ".schemes-v1");
         schemes.path = cached !== item.thumb ? cached : "";
         palettes = schemes.path ? Library.palettes(schemes.text()) : [];
@@ -249,37 +265,45 @@ ShellRoot {
     // --- moving around ---
     function turnRow(by) {
         settle();
-        query = "";
-        missed = false;
-        everywhere = false;
+        forget();
         stacked = false;
-        row = (row + by + rows.length) % rows.length;
+        // Built again, as favourites may have changed since.
+        const name = rows[row].name;
+        rows = Library.collections(library, favourites, historyFile.text(), Date.now());
+        row = (Math.max(0, rows.findIndex(r => r.name === name)) + by + rows.length) % rows.length;
         say("sets");
         swap(rows[row].items, item ? item.path : "");
     }
-    // This folder first, then the whole library, archive included.
+    // This folder first, then the whole library, archive included, then variants by their own name.
     property bool everywhere: false
     function matches() {
         const here = Library.search(rows[row].items, query);
-        everywhere = query !== "" && !here.length;
-        return everywhere ? Library.search(Library.collapse(library), query) : here;
+        everywhere = false;
+        if (!query || here.length) return here;
+        const all = Library.search(Library.collapse(library), query);
+        everywhere = all.length > 0;
+        return everywhere ? all : Library.search(library, query);
     }
+    function forget() { query = ""; matched = ""; spelling = false; missed = false; everywhere = false; }
     property bool spelling: false // the last thing done was typing, so Space belongs to the query
     property bool missed: false // the last letter matched nothing: the pages stay as they were
+    property string matched: "" // the query those pages belong to
     function type(text) {
         query = text;
         spelling = text !== "";
         stacked = false;
         const found = matches();
         missed = query !== "" && !found.length;
-        if (!missed) swap(found, query || !item ? "" : item.path);
+        if (missed) return;
+        matched = query;
+        swap(found, query || !item ? "" : item.path);
     }
     property bool stacked: false // the pages are one picture's variants
     function openStack() {
         settle();
         if (!item) return;
-        if (stacked) { stacked = false; swap(matches(), item.path); return; }
-        const all = Library.stack(library, item);
+        if (stacked) { stacked = false; saying = ""; swap(matches(), item.path); return; }
+        const all = Library.stack(library, item.path);
         if (all.length < 2) { say("alone"); return; }
         stacked = true;
         say("stack");
@@ -377,7 +401,8 @@ ShellRoot {
         }
         if (saying === "keys") return [["← →", "turn the page"], ["Ctrl ← →", "next colour"], ["↑ ↓", "theme colour"], ["letters", "search"], ["Tab", "folders"],
             ["Space", "the picture alone"], ["Ctrl F", "favourite"], ["Ctrl G", "variants"], ["Ctrl R", "random"],
-            ["Ctrl B", "back to the bookmark"], ["Ctrl I", "about it"], ["Ctrl O", "show the file"], ["Delete", "trash"], ["Enter", "set it"]].map(([key, does]) => line(key, does, 24));
+            ["Ctrl B", "back to the bookmark"], ["Ctrl I", "about it"], ["Ctrl O", "show the file"], ["Delete", "trash"], ["Enter", "set it"],
+            ["Esc", "close, nothing changed"], ["F1", "these keys"]].map(([key, does]) => line(key, does, 24));
         if (!query) return [];
         const w = item;
         return missed || !w ? [line(query, "no match", 64, theme.error)]
@@ -398,7 +423,7 @@ ShellRoot {
     function goBack() {
         settle();
         if (marked < 0 && !leaving) { // not among these pages: all of them, then
-            query = ""; missed = false; everywhere = false; stacked = false; row = 0;
+            forget(); stacked = false; row = 0;
             swap(rows[0].items, onDesktop);
         } else go(marked);
     }
@@ -419,6 +444,8 @@ ShellRoot {
     }
 
     // --- leaving ---
+    // One step back; from the first page of all, out.
+    function back() { stacked ? openStack() : query ? type("") : close(); }
     function set() {
         settle();
         if (!item || leaving) return;
@@ -426,16 +453,23 @@ ShellRoot {
         const same = item.path === currentFile.text().trim();
         leaving = true;
         look.restart(); // the front opens to the whole screen
-        if (same && !paletteTouched) { stage.leave(); return; }
-        // Its own session, so it outlives this window; the launcher's lock must not go with it.
+        if (same && !paletteTouched) {
+            // Already the one, unless the desktop lost it: a daemon that died, a clip that stopped.
+            detach([backend + "/restore-wallpaper.sh", "if-lost"], {});
+            stage.leave();
+            return;
+        }
         const env = paletteTouched ? { WALLPAPER_PICKER_LOG: "1", WALLPAPER_PICKER_PALETTE: String(palettes[palette].index) } : { WALLPAPER_PICKER_LOG: "1" };
-        applying.environment = env;
-        applying.command = ["setsid", "-f", "bash", "-c", "exec 9>&- >/dev/null 2>&1; exec bash \"$@\"", "foredge",
-            backend + "/apply-wallpaper.sh", item.path, "none"];
-        applying.running = true;
+        detach([backend + "/apply-wallpaper.sh", item.path, "none"], env);
         late.start();
     }
     Process { id: applying }
+    // Its own session, so it outlives this window; the launcher's lock must not go with it.
+    function detach(script, env) {
+        applying.environment = env;
+        applying.command = ["setsid", "-f", "bash", "-c", "exec 9>&- >/dev/null 2>&1; exec bash \"$@\"", "foredge", ...script];
+        applying.running = true;
+    }
     // The script writes `current` once the wallpaper is up. This window shows the same picture,
     // so nothing is seen to change until it dissolves and the windows are back.
     function landed() { if (item && currentFile.text().trim() === item.path) stage.leave(); }
@@ -470,9 +504,9 @@ ShellRoot {
         ParallelAnimation {
             id: arrive
             NumberAnimation { target: stage; property: "presence"; to: 1; duration: 200; easing.type: Easing.OutCubic }
-            NumberAnimation { target: blades; property: "open"; from: 0; to: 1; duration: 680; easing.type: Easing.BezierSpline; easing.bezierCurve: [0.25, 0.6, 0.1, 1, 1, 1] }
+            NumberAnimation { target: blades; property: "open"; from: 0; to: 1; duration: blades.calm ? 0 : 680; easing.type: Easing.BezierSpline; easing.bezierCurve: [0.25, 0.6, 0.1, 1, 1, 1] }
         }
-        NumberAnimation { id: look; target: blades; property: "open"; to: root.bare || root.leaving ? 0 : 1; duration: 420; easing.type: Easing.BezierSpline; easing.bezierCurve: [0.3, 0.5, 0.1, 1, 1, 1] }
+        NumberAnimation { id: look; target: blades; property: "open"; to: root.bare || root.leaving ? 0 : 1; duration: blades.calm ? 0 : 420; easing.type: Easing.BezierSpline; easing.bezierCurve: [0.3, 0.5, 0.1, 1, 1, 1] }
         function leave() { late.stop(); arrive.stop(); depart.start(); gone.start(); }
         // Animations wait for frames, and a locked or sleeping screen asks for none.
         Timer { id: gone; interval: 1200; onTriggered: Qt.quit() }
@@ -495,9 +529,11 @@ ShellRoot {
 
             Keys.onPressed: event => {
                 event.accepted = true;
+                if ([Qt.Key_Control, Qt.Key_Shift, Qt.Key_Alt, Qt.Key_AltGr, Qt.Key_Meta].includes(event.key)) return;
                 root.typing = true;
                 if (root.saying === "keys" || root.saying === "about" || (root.saying === "trash" && event.key !== Qt.Key_Delete)) root.saying = "";
                 blades.hovered = -1;
+                blades.cornered = false;
                 const ctrl = event.modifiers & Qt.ControlModifier;
                 if (root.leaving) return;
                 switch (event.key) {
@@ -513,8 +549,8 @@ ShellRoot {
                 case Qt.Key_Tab: root.turnRow(1); break;
                 case Qt.Key_Backtab: root.turnRow(-1); break;
                 case Qt.Key_Delete: if (!event.isAutoRepeat) root.bin(); break;
-                case Qt.Key_Return: case Qt.Key_Enter: root.set(); break;
-                case Qt.Key_Escape: root.stacked ? root.openStack() : root.query ? root.type("") : root.close(); break;
+                case Qt.Key_Return: case Qt.Key_Enter: if (!root.missed) root.set(); break;
+                case Qt.Key_Escape: root.back(); break;
                 case Qt.Key_Backspace: if (root.query) root.type(ctrl ? "" : root.query.slice(0, -1)); break;
                 case Qt.Key_Space: root.spelling ? root.type(root.query + " ") : root.bare = !root.bare; break;
                 default:
@@ -535,6 +571,7 @@ ShellRoot {
                 anchors.fill: parent
                 pixels: Qt.size(Math.round(width * stage.devicePixelRatio), Math.round(height * stage.devicePixelRatio))
                 accent: root.accent
+                calm: Quickshell.env("FOREDGE_STILL") === "1"
                 favourites: root.favourites
                 ink: words.opacity
                 reach: words.reach
@@ -555,6 +592,7 @@ ShellRoot {
             MouseArea {
                 anchors.fill: parent
                 hoverEnabled: true
+                acceptedButtons: Qt.LeftButton | Qt.RightButton
                 cursorShape: root.typing ? Qt.BlankCursor : Qt.PointingHandCursor
                 property real turned: 0
                 property bool dragged: false
@@ -562,12 +600,16 @@ ShellRoot {
                 onPositionChanged: mouse => {
                     root.typing = false;
                     const at = blades.itemAt(mouse.x, mouse.y);
-                    if (pressed && at !== root.index) { dragged = true; root.go(at); }
+                    if (pressedButtons & Qt.LeftButton && at !== root.index) { dragged = true; root.go(at); }
                     blades.hovered = at === root.index ? -1 : at;
+                    blades.cornered = blades.inCorner(mouse.x, mouse.y);
                 }
-                onExited: blades.hovered = -1
+                onExited: { blades.hovered = -1; blades.cornered = false; }
                 onClicked: mouse => {
+                    if (root.leaving) return;
+                    if (mouse.button === Qt.RightButton) { root.bare ? root.bare = false : root.back(); return; }
                     if (dragged) return; // letting go of the pages is not a choice
+                    if (blades.inCorner(mouse.x, mouse.y)) { root.star(); return; }
                     const at = blades.itemAt(mouse.x, mouse.y);
                     if (root.bare) root.bare = false;
                     else if (at === root.index) root.set();
@@ -597,7 +639,7 @@ ShellRoot {
                 id: words
                 book: blades
                 lines: root.lines.length ? root.lines : lines // the last words stay while they fade
-                shown: root.lines.length > 0 && !root.bare && !root.leaving
+                shown: root.lines.length > 0 && (!root.bare || root.saying !== "") && !root.leaving
                 ink: root.theme.text
                 faint: root.theme.subtext
             }
