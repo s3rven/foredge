@@ -67,7 +67,7 @@ still_for() {
 # the pixels, so a turned photo gets an upright copy. Only for the one being set.
 desktop_image() {
     local dst tmp turned
-    case "${1,,}" in *.jpg|*.jpeg) ;; *) still_for "$1"; return ;; esac
+    case "${1,,}" in *.jpg|*.jpeg) ;; *) still_for "$1"; return $? ;; esac
     dst="$LIVE_DIR/$(thumb_hash "$1").jpg"
     if thumb_is_fresh "$1" "$dst"; then printf '%s\n' "$dst"; return 0; fi
     # On stdin for the reason ensure_thumb gives: a name can hold glob characters.
