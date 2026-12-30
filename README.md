@@ -28,14 +28,44 @@ git clone https://github.com/s3rven/foredge && cd foredge && ./install.sh
 | [matugen](https://github.com/InioX/matugen), optional | theme colours |
 | mpvpaper, ffmpeg, Qt Multimedia, optional | live wallpapers |
 
-Then bind it. On Hyprland, also turn off the layer animation, as it has its own:
+Pictures come from `~/Pictures/wallpaper` ([change it](#settings)): JPEG, PNG, WebP, GIF,
+AVIF, JPEG XL, MP4, WebM and MKV, in folders or linked.
 
-```ini
-bind = SUPER SHIFT, W, exec, ~/.local/bin/foredge
-layerrule = no_anim on, match:namespace foredge
+Then bind a key, and add `foredge restore` to your login: nothing else brings the
+wallpaper back after a restart.
+
+**Hyprland** (`hyprland.lua`; the layer animation is off because the picker has its own)
+
+```lua
+hl.bind("SUPER + SHIFT + W", hl.dsp.exec_cmd("~/.local/bin/foredge"))
+hl.layer_rule({ match = { namespace = "foredge" }, no_anim = true })
+hl.on("hyprland.start", function() hl.exec_cmd("~/.local/bin/foredge restore") end)
 ```
 
-The first open makes thumbnails in the background, about 25 seconds for 500
+<details><summary>Hyprland before 0.57 with a <code>hyprland.conf</code>, Sway, niri</summary>
+
+```ini
+# hyprland.conf
+bind = SUPER SHIFT, W, exec, ~/.local/bin/foredge
+layerrule = no_anim on, match:namespace foredge
+exec-once = ~/.local/bin/foredge restore
+```
+
+```
+# Sway; also remove the "output * bg" line it comes with
+bindsym $mod+Shift+w exec ~/.local/bin/foredge
+exec ~/.local/bin/foredge restore
+```
+
+```kdl
+// niri; the first line goes inside binds { }
+Mod+Shift+W { spawn "~/.local/bin/foredge"; }
+spawn-at-startup "~/.local/bin/foredge" "restore"
+```
+
+</details>
+
+The first open makes thumbnails in the background, about 15 seconds for 500
 pictures; you can already leaf through them meanwhile. A list of 5000 opens in 0.6 s.
 
 `./install.sh --uninstall` removes it and leaves your settings and favourites.
@@ -51,7 +81,7 @@ pictures; you can already leaf through them meanwhile. A list of 5000 opens in 0
 | ↑ ↓ , click the coloured edge | choose the theme colour |
 | Space | the picture alone |
 | Enter, click the front page | set it |
-| Ctrl + F | favourite: folds the corner |
+| Ctrl + F, click the top right corner | favourite: folds the corner |
 | Ctrl + G | variants of this picture, and back |
 | Ctrl + R | random page |
 | Ctrl + B | back to the ribbon: the wallpaper you have now |
@@ -59,22 +89,26 @@ pictures; you can already leaf through them meanwhile. A list of 5000 opens in 0
 | Ctrl + O | show the file |
 | Delete twice, Ctrl + Z | to the trash, and back |
 | F1 | these keys |
-| Esc | close, nothing changed |
+| Esc, right click | one step back, then close; nothing changed |
 
 Files named `lake.png`, `lake-red.png`, `lake-blue.png` are one page with variants.
-A folder called `Archive` stays out of *All* and random.
+A folder called `Archive` or `Old` stays out of *All* and random.
 
 ## Commands
 
 ```
 foredge                 open the picker; again closes it
 foredge set FILE        set a picture or a clip
-foredge random          set another still at random
+foredge random          set another still at random, not one you just had
 foredge previous        go back to the last wallpaper; again swaps back
 foredge live [ACTION]   toggle, pause, resume or status of a live wallpaper
 foredge import FILE...  add clips, converted to play cheaply
-foredge restore         put the wallpaper back at login
+foredge restore         put the wallpaper back; run it at login
 ```
+
+For a lock screen, `~/.local/state/foredge/current-image` always links to the picture on
+the desktop, a still if it is a clip. If the picker does not open, the reason is in
+`$XDG_RUNTIME_DIR/foredge.log`.
 
 ## Settings
 
