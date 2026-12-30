@@ -13,7 +13,7 @@ MAGICK = shutil.which("magick") or shutil.which("convert")
 LINE = re.compile(r"^[0-3]( #[0-9a-f]{6}){3}$")
 
 
-@unittest.skipUnless(MAGICK and shutil.which("matugen") and shutil.which("jq"), "needs ImageMagick, matugen and jq")
+@unittest.skipUnless(MAGICK and shutil.which("matugen"), "needs ImageMagick and matugen")
 class Palette(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory(prefix="wallpaper-palette-")
@@ -29,7 +29,7 @@ class Palette(unittest.TestCase):
         subprocess.run([MAGICK, "-size", "120x80", *spec, "png:" + str(path)], check=True)
 
     def scan(self, image=None):
-        result = subprocess.run(["bash", str(ROOT / "lib/wallpaper-colours.sh"), str(image or self.image)],
+        result = subprocess.run([str(ROOT / "foredge"), "colours", str(image or self.image)],
                                 env=self.env, capture_output=True, text=True, timeout=25)
         self.assertEqual(result.returncode, 0, result.stderr)
         lines = result.stdout.splitlines()

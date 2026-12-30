@@ -9,7 +9,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class Command(unittest.TestCase):
-    """The foredge command and its installer, with a stand-in for the script that sets a wallpaper."""
+    """The foredge command and its installer, with a stand-in for awww."""
 
     def setUp(self):
         temp = tempfile.TemporaryDirectory(prefix="foredge command ")
@@ -17,15 +17,17 @@ class Command(unittest.TestCase):
         self.home = Path(temp.name)
         self.bin = self.home / "bin"
         self.bin.mkdir()
-        for tool in ("awww", "quickshell", "notify-send"):
+        for tool in ("quickshell", "notify-send"):
             self.program(tool, "exit 0")
+        self.program("awww", '[ "$1" != img ] || printf "%s\\n" "$@" >"$HOME/applied"')
         self.walls = self.home / "walls"
         self.walls.mkdir()
-        self.env = {k: v for k, v in os.environ.items() if not k.startswith(("XDG_", "WALLPAPER_", "FOREDGE_"))}
-        self.env.update(HOME=str(self.home), PATH=f"{self.bin}:{os.environ['PATH']}", WALLPAPER_DIR=str(self.walls))
+        self.env = {k: v for k, v in os.environ.items() if not k.startswith(("XDG_", "WALLPAPER_", "AWWW_", "FOREDGE_", "HYPRLAND_", "WAYLAND_"))}
+        self.env.update(HOME=str(self.home), PATH=f"{self.bin}:{os.environ['PATH']}", WALLPAPER_DIR=str(self.walls),
+                        CARGO_HOME=os.environ.get("CARGO_HOME", os.path.expanduser("~/.cargo")),
+                        RUSTUP_HOME=os.environ.get("RUSTUP_HOME", os.path.expanduser("~/.rustup")))
         self.install()
         self.app = self.home / ".local/share/foredge"
-        (self.app / "lib/apply-wallpaper.sh").write_text('printf "%s\\n" "$@" >"$HOME/applied"\n')
 
     def program(self, name, body):
         path = self.bin / name
@@ -33,7 +35,7 @@ class Command(unittest.TestCase):
         path.chmod(0o755)
 
     def install(self, *args, code=0):
-        run = subprocess.run([str(ROOT / "install.sh"), *args], env=self.env, capture_output=True, text=True, timeout=20)
+        run = subprocess.run([str(ROOT / "install.sh"), *args], env=self.env, capture_output=True, text=True, timeout=120)
         self.assertEqual(run.returncode, code, run.stderr)
         return run
 
@@ -44,10 +46,11 @@ class Command(unittest.TestCase):
         return run
 
     def applied(self):
+        """The picture and the transition awww was last asked for."""
         path = self.home / "applied"
-        lines = path.read_text().splitlines() if path.exists() else None
+        args = path.read_bytes().split(b"\n") if path.exists() else None
         path.unlink(missing_ok=True)
-        return lines
+        return args and [os.fsdecode(args[1]), args[args.index(b"--transition-type") + 1].decode()]
 
     def picture(self, name):
         path = self.walls / name
@@ -57,12 +60,12 @@ class Command(unittest.TestCase):
     def test_set_uses_the_transition_from_the_settings_file(self):
         image = self.picture("--a b.png")
         self.foredge("set", image)
-        self.assertEqual(self.applied(), [str(image), "soft-fade"])
+        self.assertEqual(self.applied(), [str(image), "fade"])
         settings = self.home / ".config/foredge/env"
         settings.parent.mkdir(parents=True)
         settings.write_text("WALLPAPER_TRANSITION=iris-close\n")
         self.foredge("set", image)
-        self.assertEqual(self.applied(), [str(image), "iris-close"])
+        self.assertEqual(self.applied(), [str(image), "outer"])
         self.foredge("set", self.walls / "none.png", code=66)
         self.foredge("set", code=2)
         self.assertIsNone(self.applied())
@@ -79,6 +82,7 @@ class Command(unittest.TestCase):
         self.assertEqual(self.applied()[0], str(image))
         self.foredge("random")
         self.assertEqual(self.applied()[0], str(other))
+        other.unlink()
         image.unlink()
         self.foredge("previous", code=1)
         self.assertIsNone(self.applied())
@@ -95,12 +99,12 @@ class Command(unittest.TestCase):
         self.foredge("previous", code=1)
 
     def test_the_picker_gets_its_folders(self):
-        self.program("quickshell", 'printf "%s\\n" "$FOREDGE_LIB" "$FOREDGE_STATE" "$FOREDGE_CACHE" "$WALLPAPER_DIR" "$@" >"$HOME/opened"')
+        self.program("quickshell", 'printf "%s\\n" "$FOREDGE_COMMAND" "$FOREDGE_STATE" "$FOREDGE_CACHE" "$WALLPAPER_DIR" "$@" >"$HOME/opened"')
         runtime = self.home / "run"
         runtime.mkdir()
         self.foredge(XDG_RUNTIME_DIR=str(runtime))
         self.assertEqual((self.home / "opened").read_text().splitlines(), [
-            str(self.app / "lib"), str(self.home / ".local/state/foredge"), str(self.home / ".cache/foredge"), str(self.walls),
+            str(self.app / "foredge"), str(self.home / ".local/state/foredge"), str(self.home / ".cache/foredge"), str(self.walls),
             "-p", str(self.app / "ui"), "--no-color"])
 
     def test_install_again_and_uninstall(self):
@@ -127,7 +131,7 @@ class Command(unittest.TestCase):
         name = os.fsencode(self.walls) + b"/caf\xe9.png"
         os.rename(self.picture("x.png"), name)
         self.foredge("random")
-        self.assertEqual((self.home / "applied").read_bytes().splitlines()[0], name)
+        self.assertEqual(os.fsencode(self.applied()[0]), name)
 
     def test_a_picker_that_cannot_open_says_so(self):
         runtime = self.home / "run"

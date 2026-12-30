@@ -13,6 +13,7 @@ import time
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
+FOREDGE = str(ROOT / "foredge")
 
 
 class Pipeline(unittest.TestCase):
@@ -70,12 +71,11 @@ if sys.argv[1:2] == ['restore']:
                         f"    trace.write(json.dumps([{name!r}, *sys.argv[1:]]) + '\\n')\n" + code + "\n")
         path.chmod(0o755)
 
-    def run_script(self, name="apply-wallpaper.sh", *args):
-        return subprocess.run(["bash", str(ROOT / "lib" / name), *map(str, args)], env=self.env,
-                              capture_output=True, text=True, timeout=15)
+    def foredge(self, *args):
+        return subprocess.run([FOREDGE, *map(str, args)], env=self.env, capture_output=True, text=True, timeout=15)
 
     def apply(self):
-        return self.run_script("apply-wallpaper.sh", self.new, "none")
+        return self.foredge("apply", self.new, "none")
 
     def calls(self, name):
         if not self.trace.exists():
@@ -124,7 +124,7 @@ if sys.argv[1:2] == ['restore']:
         self.assertEqual(self.apply().returncode, 0)
         self.assertEqual(self.apply().returncode, 0)
         self.assertEqual((self.state / "previous").read_text(), str(self.old) + "\n")
-        self.assertEqual(self.run_script("apply-wallpaper.sh", self.old, "none").returncode, 0)
+        self.assertEqual(self.foredge("apply", self.old, "none").returncode, 0)
         self.assertEqual((self.state / "previous").read_text(), str(self.new) + "\n")
 
     def test_history_logs_each_change_once_and_never_a_failure(self):
@@ -135,9 +135,9 @@ if sys.argv[1:2] == ['restore']:
         self.assertEqual(self.apply().returncode, 0)  # palette change on the same image
         del self.env["WALLPAPER_PICKER_PALETTE"]
         self.env["TEST_AWWW_STATUS"] = "9"
-        self.assertNotEqual(self.run_script("apply-wallpaper.sh", self.old, "none").returncode, 0)
+        self.assertNotEqual(self.foredge("apply", self.old, "none").returncode, 0)
         self.env["TEST_AWWW_STATUS"] = "0"
-        self.assertEqual(self.run_script("apply-wallpaper.sh", self.old, "none").returncode, 0)
+        self.assertEqual(self.foredge("apply", self.old, "none").returncode, 0)
         lines = [line.split("\t") for line in history.read_text().splitlines()]
         self.assertEqual([path for _, path in lines], [str(self.new), str(self.old)])
         self.assertRegex(lines[0][0], r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d[+-]\d{4}$")
@@ -152,7 +152,7 @@ if sys.argv[1:2] == ['restore']:
         self.env.update(WALLPAPER_RESIZE_MODE="fit", WALLPAPER_SCALING_FILTER="Lanczos3", WALLPAPER_CROP_GRAVITY="top")
         self.assertEqual(self.apply().returncode, 0)
         self.trace.unlink()
-        result = self.run_script("restore-wallpaper.sh")
+        result = self.foredge("restore")
         self.assertEqual(result.returncode, 0, result.stderr)
         image = self.images()[0]
         for flag, value in [("--resize", "fit"), ("--filter", "Lanczos3"), ("--crop-gravity", "top")]:
@@ -171,7 +171,7 @@ if sys.argv[1:2] == ['restore']:
         for effect in ("left", "right", "top", "bottom", "any", "random"):
             with self.subTest(effect=effect):
                 self.trace.unlink(missing_ok=True)
-                result = self.run_script("apply-wallpaper.sh", self.new, effect)
+                result = self.foredge("apply", self.new, effect)
                 self.assertEqual(result.returncode, 0, result.stderr)
                 image = next(c for c in self.images() if str(self.new) in c)
                 self.assertEqual(image[image.index("--transition-type") + 1], effect)
@@ -181,18 +181,18 @@ if sys.argv[1:2] == ['restore']:
         colour.parent.mkdir()
         colour.touch()
         self.env["WALLPAPER_RESIZE_MODE"] = "no"
-        result = self.run_script("apply-wallpaper.sh", colour, "none")
+        result = self.foredge("apply", colour, "none")
         self.assertEqual(result.returncode, 0, result.stderr)
         image = next(c for c in self.images() if str(colour) in c)
         self.assertEqual(image[image.index("--resize") + 1], "stretch")
         self.trace.unlink()
-        result = self.run_script("restore-wallpaper.sh")
+        result = self.foredge("restore")
         self.assertEqual(result.returncode, 0, result.stderr)
         image = next(c for c in self.images() if str(colour) in c)
         self.assertEqual(image[image.index("--resize") + 1], "stretch")
 
     def test_old_doom_choices_use_fast_native_fade(self):
-        result = self.run_script("apply-wallpaper.sh", self.new, "doom")
+        result = self.foredge("apply", self.new, "doom")
         self.assertEqual(result.returncode, 0, result.stderr)
         image = next(c for c in self.images() if str(self.new) in c)
         self.assertEqual(image[image.index("--transition-type") + 1], "fade")
@@ -209,7 +209,7 @@ if sys.argv[1:2] == ['restore']:
         for name, effect, duration, angle in presets:
             with self.subTest(name=name):
                 self.trace.unlink(missing_ok=True)
-                result = self.run_script("apply-wallpaper.sh", self.new, name)
+                result = self.foredge("apply", self.new, name)
                 self.assertEqual(result.returncode, 0, result.stderr)
                 image = next(c for c in self.images() if str(self.new) in c)
                 for flag, value in [("--transition-type", effect), ("--transition-duration", duration),
@@ -221,7 +221,7 @@ if sys.argv[1:2] == ['restore']:
             with self.subTest(setting=setting):
                 self.trace.unlink(missing_ok=True)
                 self.env["TEST_ANIMATIONS"] = setting
-                result = self.run_script("apply-wallpaper.sh", self.new, "wave-sweep")
+                result = self.foredge("apply", self.new, "wave-sweep")
                 self.assertEqual(result.returncode, 0, result.stderr)
                 image = next(c for c in self.images() if str(self.new) in c)
                 self.assertEqual(image.count("--transition-type"), 1)
@@ -234,7 +234,7 @@ if sys.argv[1:2] == ['restore']:
             with self.subTest(reply=reply):
                 self.trace.unlink(missing_ok=True)
                 self.env["TEST_ANIMATIONS"] = reply
-                result = self.run_script("apply-wallpaper.sh", self.new, "soft-fade")
+                result = self.foredge("apply", self.new, "soft-fade")
                 self.assertEqual(result.returncode, 0, result.stderr)
                 image = next(c for c in self.images() if str(self.new) in c)
                 self.assertEqual(image[image.index("--transition-type") + 1], "fade")
@@ -242,29 +242,49 @@ if sys.argv[1:2] == ['restore']:
                 self.assertEqual(image[image.index("-o") + 1], "eDP-2")
                 self.assertTrue(any("0x000000" in c and "DP-3" in c for c in self.images()))
 
-    def test_reduced_motion_removes_live_handoff_delay_with_joined_options(self):
-        self.env.update(TEST_ANIMATIONS='{"bool":false}',
-                        TEST_VIDEO=str(self.home / "clip.mp4"), TEST_POSTER=str(self.new),
-                        TEST_LIB=str(ROOT / "lib/awww-lib.sh"), TEST_DELAY=str(self.home / "delay"))
-        result = subprocess.run(["bash", "-c", '''
-set -euo pipefail
-source "$TEST_LIB"
-live_require_tools() { :; }
-live_poster() { printf '%s\\n' "$TEST_POSTER"; }
-live_stop() { :; }
-live_start() { printf '%s\\n' "$3" > "$TEST_DELAY"; }
-awww_img_targeted "$TEST_VIDEO" --transition-type=fade --transition-duration 0.36
-'''], env=self.env, capture_output=True, text=True, timeout=5)
-        self.assertEqual(result.returncode, 0, result.stderr)
-        image = next(c for c in self.images() if str(self.new) in c)
-        self.assertNotIn("--transition-type=fade", image)
-        self.assertEqual(image[image.index("--transition-type") + 1], "none")
-        self.assertEqual((self.home / "delay").read_text(), "0\n")
+    def test_a_clip_starts_after_the_transition_and_at_once_without_one(self):
+        self.new = self.home / "clip.mp4"
+        self.new.touch()
+        self.program("ffmpeg", "open(sys.argv[-1], 'w').write('still')")
+        self.env["WALLPAPER_TRANSITION_DURATION"] = "0.8"
+        self.assertEqual(self.foredge("apply", self.new, "soft-fade").returncode, 0)
+        self.assertEqual(self.calls("systemd-run"), [])
+        for _ in range(100):
+            if self.calls("systemd-run"): break
+            time.sleep(.03)
+        self.assertEqual(len(self.calls("systemd-run")), 1)
+        self.env["TEST_ANIMATIONS"] = '{"bool":false}'
+        self.assertEqual(self.foredge("apply", self.new, "soft-fade").returncode, 0)
+        self.assertEqual(len(self.calls("systemd-run")), 2)
+
+    def test_a_still_set_during_the_wait_keeps_the_clip_from_starting(self):
+        clip = self.home / "clip.mp4"
+        clip.touch()
+        self.program("ffmpeg", "open(sys.argv[-1], 'w').write('still')")
+        self.env["WALLPAPER_TRANSITION_DURATION"] = "0.8"
+        self.assertEqual(self.foredge("apply", clip, "soft-fade").returncode, 0)
+        self.assertEqual(self.apply().returncode, 0)
+        time.sleep(1.1)
+        self.assertEqual(self.calls("systemd-run"), [])
+
+    def test_being_stopped_during_a_change_leaves_no_half_of_it(self):
+        self.program("awww", "import signal, time\nassert not signal.pthread_sigmask(signal.SIG_BLOCK, [])\n"
+                             "assert signal.getsignal(signal.SIGTERM) == signal.SIG_DFL\n"
+                             "if sys.argv[1] == 'img': time.sleep(.6)")
+        proc = subprocess.Popen([FOREDGE, "apply", str(self.new), "none"], env=self.env, stderr=subprocess.DEVNULL)
+        for _ in range(200):
+            if self.images(): break
+            time.sleep(.01)
+        proc.terminate()
+        self.assertEqual(proc.wait(10), -signal.SIGTERM)
+        self.assertEqual(self.current.read_text(), f"{self.new}\n")
+        self.assertEqual((self.state / "current-image").resolve(), self.new)
+        self.assertEqual((self.state / "previous").read_text(), f"{self.old}\n")
 
     def test_transition_tuning_keeps_explicit_overrides(self):
         self.env.update(WALLPAPER_TRANSITION_DURATION="0.2", WALLPAPER_TRANSITION_ANGLE="120",
                         WALLPAPER_TRANSITION_BEZIER=".3,0,.6,1")
-        result = self.run_script("apply-wallpaper.sh", self.new, "diagonal-wipe")
+        result = self.foredge("apply", self.new, "diagonal-wipe")
         self.assertEqual(result.returncode, 0, result.stderr)
         image = next(c for c in self.images() if str(self.new) in c)
         for flag, value in [("--transition-duration", "0.2"), ("--transition-angle", "120"),
@@ -344,7 +364,7 @@ awww_img_targeted "$TEST_VIDEO" --transition-type=fade --transition-duration 0.3
     def test_direct_apply_of_another_image_resets_its_palette(self):
         source = self.state / "source-index"
         source.write_text("3\n")
-        self.assertEqual(self.run_script("apply-wallpaper.sh", self.old, "none").returncode, 0)
+        self.assertEqual(self.foredge("apply", self.old, "none").returncode, 0)
         self.assertEqual(source.read_text(), "3\n")
         self.assertEqual(self.apply().returncode, 0)
         self.assertEqual(source.read_text(), "0\n")
@@ -356,7 +376,7 @@ awww_img_targeted "$TEST_VIDEO" --transition-type=fade --transition-duration 0.3
         self.assertEqual(self.apply().returncode, 0)
         self.assertEqual(palettes.read_text(), f"2\t{self.new}\n")
         del self.env["WALLPAPER_PICKER_PALETTE"]
-        self.assertEqual(self.run_script("apply-wallpaper.sh", self.old, "none").returncode, 0)
+        self.assertEqual(self.foredge("apply", self.old, "none").returncode, 0)
         self.assertEqual(source.read_text(), "0\n")
         # Previous, Random and a direct apply all come back the way it was chosen.
         self.assertEqual(self.apply().returncode, 0)
@@ -380,13 +400,13 @@ awww_img_targeted "$TEST_VIDEO" --transition-type=fade --transition-duration 0.3
         odd = self.home / "back\\slash.png"
         odd.touch()
         self.env["WALLPAPER_PICKER_PALETTE"] = "3"
-        self.assertEqual(self.run_script("apply-wallpaper.sh", odd, "none").returncode, 0)
+        self.assertEqual(self.foredge("apply", odd, "none").returncode, 0)
         lines = palettes.read_text().splitlines()
         self.assertEqual(len(lines), 500)
         self.assertEqual(lines[0], f"3\t{odd}")
         del self.env["WALLPAPER_PICKER_PALETTE"]
         self.assertEqual(self.apply().returncode, 0)
-        self.assertEqual(self.run_script("apply-wallpaper.sh", odd, "none").returncode, 0)
+        self.assertEqual(self.foredge("apply", odd, "none").returncode, 0)
         self.assertEqual((self.state / "source-index").read_text(), "3\n")
 
     def test_invalid_palette_is_rejected_before_changing_wallpaper(self):
@@ -492,7 +512,7 @@ elif 'show' in sys.argv:
         video = self.home / "clip.mp4"
         video.touch()
         self.program("systemctl", "sys.exit(1)")
-        result = self.run_script("apply-wallpaper.sh", video, "none")
+        result = self.foredge("apply", video, "none")
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("systemd user session", result.stderr)
         self.assertEqual(self.images(), [])
@@ -501,7 +521,7 @@ elif 'show' in sys.argv:
     def test_video_plays_only_on_wallpaper_outputs(self):
         video = self.home / "clip.mp4"
         subprocess.run(["ffmpeg", "-nostdin", "-loglevel", "error", "-f", "lavfi", "-i", "color=c=teal:s=64x40:d=0.2", str(video)], check=True)
-        result = self.run_script("apply-wallpaper.sh", video, "none")
+        result = self.foredge("apply", video, "none")
         self.assertEqual(result.returncode, 0, result.stderr)
         image = next(c for c in self.images() if "eDP-2" in c)
         self.assertTrue(image[1].endswith(".png"))
@@ -519,7 +539,7 @@ elif 'show' in sys.argv:
         video = self.home / "clip.mp4"
         subprocess.run(["ffmpeg", "-nostdin", "-loglevel", "error", "-f", "lavfi", "-i", "color=c=teal:s=64x40:d=0.2", str(video)], check=True)
         self.current.write_text(str(video) + "\n")
-        proc = subprocess.Popen(["bash", str(ROOT / "lib/restore-wallpaper.sh")], env=self.env,
+        proc = subprocess.Popen([FOREDGE, "restore"], env=self.env,
                                 stderr=subprocess.PIPE, start_new_session=True)
         _, stderr = proc.communicate(timeout=15)
         try:
@@ -536,7 +556,7 @@ elif 'show' in sys.argv:
                         "color=c=teal:s=64x40:d=0.2", str(video)], check=True)
         self.current.write_text(str(video) + "\n")
         self.program("systemd-run", "print('player start refused', file=sys.stderr); sys.exit(71)")
-        result = self.run_script("restore-wallpaper.sh")
+        result = self.foredge("restore")
         self.assertEqual(result.returncode, 71, result.stderr)
         self.assertIn("player start refused", result.stderr)
         self.assertIn(["restore"], self.calls("awww"))
@@ -544,7 +564,7 @@ elif 'show' in sys.argv:
     def test_cache_failure_is_reported_even_if_blackout_succeeds(self):
         self.current.unlink()
         self.env["TEST_RESTORE_STATUS"] = "42"
-        result = self.run_script("restore-wallpaper.sh")
+        result = self.foredge("restore")
         self.assertEqual(result.returncode, 42, result.stderr)
         self.assertIn(["restore"], self.calls("awww"))
         self.assertTrue(any("0x000000" in call and "DP-3" in call for call in self.images()))
@@ -553,7 +573,7 @@ elif 'show' in sys.argv:
         fit = self.state / "fit"
         with (self.state / "apply.lock").open("w") as handle:
             fcntl.flock(handle, fcntl.LOCK_EX)
-            proc = subprocess.Popen(["bash", str(ROOT / "lib/restore-wallpaper.sh")], env=self.env, stderr=subprocess.PIPE)
+            proc = subprocess.Popen([FOREDGE, "restore"], env=self.env, stderr=subprocess.PIPE)
             try:
                 time.sleep(.1)
                 self.assertEqual(self.calls("awww"), [])
@@ -584,7 +604,7 @@ elif 'show' in sys.argv:
             try:
                 for image in (self.new, newest):
                     previous = request.read_text() if request.exists() else ""
-                    process = subprocess.Popen(["bash", str(ROOT / "lib/apply-wallpaper.sh"), str(image), "none"],
+                    process = subprocess.Popen([FOREDGE, "apply", str(image), "none"],
                                                env=self.env, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
                     processes.append(process)
                     for _ in range(100):
@@ -634,11 +654,11 @@ elif 'show' in sys.argv:
         (self.home / "library").symlink_to(real)
         self.env["WALLPAPER_DIR"] = str(self.home / "library")
         for given in (self.home / "library/Sea/linked.png", real / "Sea/linked.png"):
-            self.assertEqual(self.run_script("apply-wallpaper.sh", given, "none").returncode, 0)
+            self.assertEqual(self.foredge("apply", given, "none").returncode, 0)
             self.assertEqual(self.current.read_text(), f"{real / 'Sea/linked.png'}\n")
         outside = self.home / "outside.png"
         outside.symlink_to(self.new)
-        self.assertEqual(self.run_script("apply-wallpaper.sh", outside, "none").returncode, 0)
+        self.assertEqual(self.foredge("apply", outside, "none").returncode, 0)
         self.assertEqual(self.current.read_text(), f"{self.new}\n")
 
     def test_a_failure_says_why(self):
@@ -668,18 +688,18 @@ elif 'show' in sys.argv:
         self.current.write_text(f"{self.home}/unplugged/drive.png\n")
         (self.state / "previous").write_text(f"{self.home}/gone too.png\n")
         (self.state / "history").write_text(f"2026-01-01T00:00:00+0200\t{self.old}\n2026-01-02T00:00:00+0200\t{self.new}\n2026-01-03T00:00:00+0200\t{self.home}/gone.png\n")
-        self.assertEqual(self.run_script("restore-wallpaper.sh").returncode, 0)
+        self.assertEqual(self.foredge("restore").returncode, 0)
         self.assertTrue(any(str(self.new) in c for c in self.images()))
         self.assertEqual(self.current.read_text(), f"{self.home}/unplugged/drive.png\n")
 
     def test_choosing_the_current_wallpaper_repairs_only_what_was_lost(self):
-        self.assertEqual(self.run_script("restore-wallpaper.sh", "if-lost").returncode, 0)
+        self.assertEqual(self.foredge("restore", "if-lost").returncode, 0)
         self.assertTrue(any(str(self.old) in c for c in self.images()))
         clip = self.home / "clip.mp4"
         clip.touch()
         self.current.write_text(f"{clip}\n")
         before = len(self.images())
-        self.assertEqual(self.run_script("restore-wallpaper.sh", "if-lost").returncode, 0)
+        self.assertEqual(self.foredge("restore", "if-lost").returncode, 0)
         self.assertEqual(len(self.images()), before, "a clip that plays is left alone")
 
 

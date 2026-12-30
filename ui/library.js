@@ -1,5 +1,5 @@
 .pragma library
-// The library as the picker needs it: the lines of scan-wallpapers.sh in colour order, with
+// The library as the picker needs it: the lines of `foredge scan` in colour order, with
 // stacks of variants, readable names, collections and search. Tested by tests/test_library.mjs.
 
 const FAMILIES = ["red", "orange", "yellow", "green", "teal", "blue", "purple", "pink", "neutral"];
@@ -121,7 +121,7 @@ function stack(items, path) {
 
 const archived = w => /^(archive|old)(\/|$)/i.test(w.folder);
 
-// apply-wallpaper.sh appends "TIME<TAB>PATH". Newest first; one replaced within 15 s was only tried.
+// Every change appends "TIME<TAB>PATH". Newest first; one replaced within 15 s was only tried.
 function recent(history, limit) {
     const rows = history.split("\n").filter(l => l.includes("\t")).map(l => {
         const tab = l.indexOf("\t");

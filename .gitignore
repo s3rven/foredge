@@ -17,3 +17,6 @@ __pycache__/
 *.log
 release/
 .pytest_cache/
+
+# rust
+target/

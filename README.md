@@ -23,10 +23,12 @@ git clone https://github.com/s3rven/foredge && cd foredge && ./install.sh
 
 | Needed | For |
 |---|---|
-| [awww](https://codeberg.org/LGFae/awww), ImageMagick, jq, Python 3 | setting wallpapers |
+| [awww](https://codeberg.org/LGFae/awww) | setting wallpapers |
+| Rust 1.89+ (`cargo`) | building it, once |
 | [Quickshell](https://quickshell.org) 0.3+ | the picker |
 | [matugen](https://github.com/InioX/matugen), optional | theme colours |
 | mpvpaper, ffmpeg, Qt Multimedia, optional | live wallpapers |
+| ImageMagick, optional | previews of AVIF and JPEG XL |
 
 Pictures come from `~/Pictures/wallpaper` ([change it](#settings)): JPEG, PNG, WebP, GIF,
 AVIF, JPEG XL, MP4, WebM and MKV, in folders or linked.
@@ -65,7 +67,7 @@ spawn-at-startup "~/.local/bin/foredge" "restore"
 
 </details>
 
-The first open makes thumbnails in the background, about 15 seconds for 500
+The first open makes thumbnails in the background, about 6 seconds for 500
 pictures; you can already leaf through them meanwhile. A list of 5000 opens in 0.6 s.
 
 `./install.sh --uninstall` removes it and leaves your settings and favourites.
@@ -130,10 +132,12 @@ Titles and tags come from `.wallpaper-library.json` in the library, if there is 
 
 ## Working on it
 
-`./foredge` runs from the checkout. `ui/` is the picker, `lib/` sets wallpapers.
+`ui/` is the picker, in QML. `src/` is everything behind it, in Rust: the scan, previews,
+setting wallpapers, live wallpapers. `foredge` is a few lines of shell that read the settings.
 
 ```sh
-python3 -m unittest discover tests && node tests/test_library.mjs
+cargo build --release   # then ./foredge runs from the checkout
+cargo test --release && python3 -m unittest discover tests && node tests/test_library.mjs
 ui/shaders/build.sh     # after editing a shader
 ```
 

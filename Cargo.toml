@@ -1,0 +1,19 @@
+[package]
+name = "foredge"
+version = "0.2.0"
+edition = "2024"
+rust-version = "1.89"
+description = "Full-screen wallpaper picker for Wayland"
+license = "MIT"
+repository = "https://github.com/s3rven/foredge"
+
+[dependencies]
+fast_image_resize = "6"
+image = { version = "0.25", default-features = false, features = ["gif", "jpeg", "png", "webp"] }
+libc = "0.2"
+regex-lite = "0.1"
+serde_json = "1"
+sha1_smol = "1"
+
+[profile.release]
+strip = true

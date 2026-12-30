@@ -12,7 +12,7 @@ ShellRoot {
     id: root
 
     // Set by the foredge command, which decides where everything lives.
-    readonly property string backend: Quickshell.env("FOREDGE_LIB")
+    readonly property string command: Quickshell.env("FOREDGE_COMMAND")
     readonly property string state: Quickshell.env("FOREDGE_STATE")
     readonly property string cache: Quickshell.env("FOREDGE_CACHE")
     readonly property string directory: Quickshell.env("WALLPAPER_DIR")
@@ -69,7 +69,7 @@ ShellRoot {
     }
     Process {
         running: true
-        command: ["bash", root.backend + "/scan-wallpapers.sh", root.directory]
+        command: [root.command, "scan", root.directory]
         stdout: StdioCollector {
             onStreamFinished: {
                 if (!text) { root.giveUp(); return; }
@@ -88,7 +88,7 @@ ShellRoot {
         property int left: -1
         property int still: 0
         property string seen: ""
-        command: ["bash", root.backend + "/scan-wallpapers.sh", root.directory]
+        command: [root.command, "scan", root.directory]
         environment: ({ WALLPAPER_PICKER_CACHE_ONLY: "1" })
         stdout: StdioCollector {
             onStreamFinished: {
@@ -245,7 +245,7 @@ ShellRoot {
     Process {
         id: paletteScan
         property string asked
-        command: ["bash", root.backend + "/wallpaper-colours.sh", asked]
+        command: [root.command, "colours", asked]
         stdout: StdioCollector { id: found }
         onExited: {
             if (root.item && root.item.path === asked && found.text) {
@@ -339,7 +339,7 @@ ShellRoot {
     function unbin() {
         if (!binned.length || leaving || returning.running) return;
         returning.last = binned[binned.length - 1];
-        returning.command = ["python3", backend + "/untrash.py", returning.last.path];
+        returning.command = [command, "untrash", returning.last.path];
         returning.running = true;
     }
     Process {
@@ -360,9 +360,7 @@ ShellRoot {
         settle();
         if (!item) return;
         extent = Qt.size(0, 0);
-        measuring.command = item.live
-            ? ["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height", "-of", "csv=p=0:s=x", item.path]
-            : ["identify", "-ping", "-format", "%wx%h", item.path + "[0]"];
+        measuring.command = [command, "size", item.path];
         measuring.running = true;
         say("about");
     }
@@ -455,22 +453,22 @@ ShellRoot {
         look.restart(); // the front opens to the whole screen
         if (same && !paletteTouched) {
             // Already the one, unless the desktop lost it: a daemon that died, a clip that stopped.
-            detach([backend + "/restore-wallpaper.sh", "if-lost"], {});
+            detach(["restore", "if-lost"], {});
             stage.leave();
             return;
         }
         const env = paletteTouched ? { WALLPAPER_PICKER_LOG: "1", WALLPAPER_PICKER_PALETTE: String(palettes[palette].index) } : { WALLPAPER_PICKER_LOG: "1" };
-        detach([backend + "/apply-wallpaper.sh", item.path, "none"], env);
+        detach(["apply", item.path, "none"], env);
         late.start();
     }
     Process { id: applying }
-    // Its own session, so it outlives this window; the launcher's lock must not go with it.
-    function detach(script, env) {
+    // Its own session, so it outlives this window.
+    function detach(args, env) {
         applying.environment = env;
-        applying.command = ["setsid", "-f", "bash", "-c", "exec 9>&- >/dev/null 2>&1; exec bash \"$@\"", "foredge", ...script];
+        applying.command = ["setsid", "-f", command, ...args];
         applying.running = true;
     }
-    // The script writes `current` once the wallpaper is up. This window shows the same picture,
+    // The command writes `current` once the wallpaper is up. This window shows the same picture,
     // so nothing is seen to change until it dissolves and the windows are back.
     function landed() { if (item && currentFile.text().trim() === item.path) stage.leave(); }
     Timer { id: late; interval: 2500; onTriggered: stage.leave() }

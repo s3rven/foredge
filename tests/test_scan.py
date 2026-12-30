@@ -6,11 +6,22 @@ import json
 from pathlib import Path
 import subprocess
 import shutil
+import struct
 import tempfile
 import time
 import unittest
+import zlib
 
 ROOT = Path(__file__).resolve().parents[1]
+FOREDGE = str(ROOT / 'foredge')
+
+
+def png(file, rows):
+    """A PNG of (red, green, blue, alpha) pixels, written without any image tool."""
+    part = lambda kind, data: struct.pack('>I', len(data)) + kind + data + struct.pack('>I', zlib.crc32(kind + data))
+    head = struct.pack('>IIBBBBB', len(rows[0]), len(rows), 8, 6, 0, 0, 0)
+    data = zlib.compress(b''.join(b'\0' + bytes(value for pixel in row for value in pixel) for row in rows))
+    file.write_bytes(b'\x89PNG\r\n\x1a\n' + part(b'IHDR', head) + part(b'IDAT', data) + part(b'IEND', b''))
 
 
 class ScanRecords(unittest.TestCase):
@@ -26,7 +37,7 @@ class ScanRecords(unittest.TestCase):
                         WALLPAPER_DIR=str(self.library), WALLPAPER_PICKER_CACHE_ONLY='1')
 
     def scan(self, *args, **env):
-        result = subprocess.run(['bash', str(ROOT / 'lib/scan-wallpapers.sh'), *map(str, args)],
+        result = subprocess.run([FOREDGE, 'scan', *map(str, args)],
                                 env=dict(self.env, **env), capture_output=True, text=True, timeout=10)
         self.assertEqual(result.returncode, 0, result.stderr)
         return {row[0]: row for row in (line.split('\t') for line in result.stdout.splitlines())}
@@ -161,13 +172,37 @@ class ScanRecords(unittest.TestCase):
         (self.library / 'one.jpg').touch()
         self.library.chmod(0o111)
         try:
-            result = subprocess.run(['bash', str(ROOT / 'lib/scan-wallpapers.sh')], env=self.env,
+            result = subprocess.run([FOREDGE, 'scan'], env=self.env,
                                     capture_output=True, text=True, timeout=10)
         finally:
             self.library.chmod(0o700)
         self.assertNotEqual(result.returncode, 0)
         self.assertIn('not readable', result.stderr)
         self.assertEqual(result.stdout, '')
+
+    def test_previews_need_no_imagemagick_and_a_bad_file_costs_only_itself(self):
+        tools = self.home / 'bin'
+        tools.mkdir()
+        for tool in ('bash', 'dirname', 'readlink', 'timeout'):
+            (tools / tool).symlink_to(shutil.which(tool))
+        self.env['PATH'] = str(tools)
+        green, clear = (20, 160, 40, 255), (0, 0, 0, 0)
+        png(self.library / 'green.png', [[green] * 64] * 40)
+        png(self.library / 'half clear.png', [[green] * 16 + [clear] * 48] * 40)
+        (self.library / 'broken.png').write_bytes((self.library / 'green.png').read_bytes()[:60])
+        (self.library / 'text.jpg').write_text('not a picture')
+        (self.library / 'other.avif').write_text('needs ImageMagick')
+        subprocess.run([FOREDGE, 'fill', str(self.library)], env=self.env, capture_output=True, timeout=10, check=True)
+        rows = {row[1]: row for row in self.scan(self.library).values()}
+        ready = {name for name, row in rows.items() if row[2].endswith('.jpg') and '/thumbs/' in row[2]}
+        self.assertEqual(ready, {'green.png', 'half clear.png'})
+        near = lambda text, colour: all(abs(int(text[i:i + 2], 16) - c) < 8 for i, c in zip((1, 3, 5), colour))
+        self.assertTrue(near(rows['green.png'][4], green), rows['green.png'])
+        # Clear parts count as white, not as black.
+        self.assertTrue(near(rows['half clear.png'][4], green), rows['half clear.png'])
+        self.assertGreater(int(rows['half clear.png'][7]), 80)
+        size = subprocess.run([FOREDGE, 'size', str(self.library / 'green.png')], env=self.env, capture_output=True, text=True)
+        self.assertEqual(size.stdout.strip(), '64x40')
 
 
 @unittest.skipUnless(shutil.which('magick') or shutil.which('convert'), 'ImageMagick is optional')
@@ -192,7 +227,7 @@ class Scan(unittest.TestCase):
                        XDG_CACHE_HOME=str(home / 'cache'), XDG_STATE_HOME=str(home / 'state'),
                        TEST_STARTED=str(started), TEST_RELEASE=str(release))
             def scan(**extra):
-                result = subprocess.run(['bash', str(ROOT / 'lib/scan-wallpapers.sh'), str(library)],
+                result = subprocess.run([FOREDGE, 'scan', str(library)],
                                         env=dict(env, **extra), capture_output=True, text=True, timeout=10, check=True)
                 return {Path(row[0]).name: row for row in (line.split('\t') for line in result.stdout.splitlines())}
             try:
@@ -229,7 +264,7 @@ class Scan(unittest.TestCase):
             env.update(HOME=tmp, XDG_CONFIG_HOME=str(home / 'config'), XDG_CACHE_HOME=str(home / 'cache'),
                        XDG_STATE_HOME=str(home / 'state'))
             def scan(**extra):
-                result = subprocess.run(['bash', str(ROOT / 'lib/scan-wallpapers.sh'), str(library)],
+                result = subprocess.run([FOREDGE, 'scan', str(library)],
                                         env=dict(env, **extra), capture_output=True, text=True, timeout=10, check=True)
                 return [line.split('\t') for line in result.stdout.splitlines()]
             initial = scan()
@@ -309,7 +344,7 @@ class Scan(unittest.TestCase):
                        XDG_CACHE_HOME=str(home / 'cache'), XDG_STATE_HOME=str(home / 'state'))
 
             def scan(**extra):
-                return subprocess.run(['bash', str(ROOT / 'lib/scan-wallpapers.sh'), str(library)],
+                return subprocess.run([FOREDGE, 'scan', str(library)],
                                       env=dict(env, **extra), capture_output=True, text=True,
                                       timeout=10, check=True).stdout.rstrip('\n').split('\t')
 
@@ -337,7 +372,7 @@ class Scan(unittest.TestCase):
                    XDG_STATE_HOME=str(home / 'state'), XDG_CONFIG_HOME=str(home / 'config'), WALLPAPER_DIR=str(library))
 
         def scan(**extra):
-            out = subprocess.run(['bash', str(ROOT / 'lib/scan-wallpapers.sh')], env=dict(env, **extra),
+            out = subprocess.run([FOREDGE, 'scan'], env=dict(env, **extra),
                                  capture_output=True, text=True, timeout=15, check=True).stdout
             return {Path(fields[0]).name: fields for fields in (line.split('\t') for line in out.splitlines())}
 

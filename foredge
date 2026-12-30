@@ -1,84 +1,13 @@
 #!/usr/bin/env bash
 # Foredge: leaf through your wallpapers full screen, and set one.
-set -euo pipefail
-root=$(cd -- "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")" && pwd -P)
+# The settings file is shell, so this reads it and hands over to the program in src/.
+self=$(readlink -f -- "${BASH_SOURCE[0]}")
+export FOREDGE_ROOT=${self%/*}
+set -a
 # shellcheck source=lib/settings.sh
-. "$root/lib/settings.sh"
-state="${XDG_STATE_HOME:-$HOME/.local/state}/$FOREDGE_NAME"
-
-usage() {
-    cat <<'TEXT'
-foredge                 open the picker; again closes it
-foredge set FILE        set a picture or a clip
-foredge random          set another still at random, not one you just had
-foredge previous        go back to the last wallpaper; again swaps back
-foredge live [ACTION]   toggle, pause, resume or status of a live wallpaper
-foredge import FILE...  add clips, converted to play cheaply
-foredge restore         put the wallpaper back; run it at login
-TEXT
-}
-
-# Mostly run from a keybind, where nobody sees stderr.
-fail() {
-    printf '%s\n' "$1" >&2
-    if command -v notify-send >/dev/null 2>&1; then notify-send --app-name=Foredge "$1" >/dev/null 2>&1 || true; fi
-    exit "${2:-1}"
-}
-
-apply() {
-    WALLPAPER_PICKER_LOG=1 exec bash "$root/lib/apply-wallpaper.sh" "$1" "${WALLPAPER_TRANSITION:-soft-fade}"
-}
-
-open_picker() {
-    local shell=${FOREDGE_QUICKSHELL:-quickshell} answer
-    command -v "$shell" >/dev/null 2>&1 || fail 'Install Quickshell to open the wallpaper picker.' 127
-    export WALLPAPER_DIR="${WALLPAPER_DIR:-$HOME/Pictures/wallpaper}" FOREDGE_THEME="${FOREDGE_THEME:-}"
-    export FOREDGE_LIB="$root/lib" FOREDGE_STATE="$state" FOREDGE_CACHE="${XDG_CACHE_HOME:-$HOME/.cache}/$FOREDGE_NAME"
-    mkdir -p -- "$FOREDGE_STATE" "$FOREDGE_CACHE"
-    # Held for as long as the picker runs; the kernel drops it whatever way it ends.
-    exec 9>"${XDG_RUNTIME_DIR:?}/foredge.lock"
-    if ! flock -n 9; then
-        # Open: close it. Already on its way out: this is a wish for a new one, so wait for it.
-        answer=$("$shell" -p "$root/ui" ipc call picker close 2>/dev/null) || answer=
-        case $answer in *closing*) exit 0 ;; esac
-        flock -w 1.5 9 || exit 0
-    fi
-    export QT_QPA_PLATFORM=wayland QT_QPA_PLATFORMTHEME='' QT_QUICK_CONTROLS_STYLE=''
-    # Clips decode through VA-API. Qt also tries every encoder before it plays anything, and
-    # NVIDIA's would wake a sleeping card.
-    export QT_FFMPEG_DECODING_HW_DEVICE_TYPES="${QT_FFMPEG_DECODING_HW_DEVICE_TYPES:-vaapi}"
-    export QT_FFMPEG_ENCODING_HW_DEVICE_TYPES="${QT_FFMPEG_ENCODING_HW_DEVICE_TYPES:-vaapi}"
-    # Big movement off in Hyprland is off here too.
-    if [ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ] && command -v hyprctl >/dev/null 2>&1; then
-        case $(hyprctl getoption animations:enabled -j 2>/dev/null) in *'"bool": false'*|*'"int": 0'*) export FOREDGE_STILL=1 ;; esac
-    fi
-    answer=0
-    "$shell" -p "$root/ui" --no-color >"$XDG_RUNTIME_DIR/foredge.log" 2>&1 || answer=$?
-    # Closing is 0 and being told to stop is a signal; these are a window that could not load.
-    case $answer in 0|130|137|143) ;; *) fail "The picker could not open. $XDG_RUNTIME_DIR/foredge.log says why." "$answer" ;; esac
-}
-
-command=${1:-open}
-[ $# -eq 0 ] || shift
-case "$command" in
-    open) open_picker ;;
-    set)
-        [ $# -eq 1 ] || { usage >&2; exit 2; }
-        if [ ! -f "$1" ] || [ ! -r "$1" ]; then fail "Not a readable file: $1" 66; fi
-        apply "$1" ;;
-    random)
-        chosen=$(WALLPAPER_PICKER_CACHE_ONLY=1 bash "$root/lib/scan-wallpapers.sh" | python3 "$root/lib/pick-random.py" "${WALLPAPER_PICKER_HISTORY:-$state/history}") \
-            || fail 'No other still wallpapers in the library.'
-        apply "$chosen" ;;
-    previous)
-        chosen=
-        { IFS= read -r chosen <"${WALLPAPER_PICKER_PREVIOUS:-$state/previous}"; } 2>/dev/null || true
-        [ -n "$chosen" ] || fail 'No previous wallpaper.'
-        [ -f "$chosen" ] || fail 'The previous wallpaper is no longer on disk.'
-        apply "$chosen" ;;
-    live) exec python3 "$root/lib/live-wallpaper.py" "${@:-toggle}" ;;
-    import) exec bash "$root/lib/import-live.sh" "$@" ;;
-    restore) exec bash "$root/lib/restore-wallpaper.sh" ;;
-    help|-h|--help) usage ;;
-    *) usage >&2; exit 2 ;;
-esac
+. "$FOREDGE_ROOT/lib/settings.sh"
+set +a
+program=$FOREDGE_ROOT/bin/foredge
+[ -x "$program" ] || program=$FOREDGE_ROOT/target/release/foredge
+[ -x "$program" ] || { printf 'Build it first: cargo build --release, in %s\n' "$FOREDGE_ROOT" >&2; exit 127; }
+exec "$program" "$@"

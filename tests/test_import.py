@@ -53,7 +53,7 @@ if os.environ['TEST_OUTPUT_RACE'] == '1' and not loop:
             source = self.home / name
             source.write_bytes(b'input')
             sources.append(str(source))
-        return subprocess.run(['bash', str(ROOT / 'lib/import-live.sh'), *sources], env=self.env,
+        return subprocess.run([str(ROOT / 'foredge'), 'import', *sources], env=self.env,
                               capture_output=True, text=True, timeout=10)
 
     def test_encoding_failure_does_not_stop_later_imports(self):

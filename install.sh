@@ -8,7 +8,7 @@ link=$HOME/.local/bin/foredge
 entry=$data/applications/foredge.desktop
 icon=$data/icons/hicolor/scalable/apps/foredge.svg
 
-if [ -e "$app" ] && [ ! -f "$app/lib/apply-wallpaper.sh" ]; then
+if [ -e "$app" ] && [ ! -f "$app/ui/library.js" ]; then
     printf '%s exists and is not Foredge. Nothing was changed.\n' "$app" >&2; exit 1
 fi
 if [ -e "$link" ] && [ ! -L "$link" ]; then
@@ -24,8 +24,7 @@ case "${1:-}" in
 esac
 
 missing=()
-for tool in awww jq python3 flock; do command -v "$tool" >/dev/null 2>&1 || missing+=("$tool"); done
-command -v magick >/dev/null 2>&1 || command -v convert >/dev/null 2>&1 || missing+=(imagemagick)
+for tool in awww cargo; do command -v "$tool" >/dev/null 2>&1 || missing+=("$tool"); done
 [ "${#missing[@]}" -eq 0 ] || { printf 'Install these first: %s\n' "${missing[*]}" >&2; exit 1; }
 if ! command -v quickshell >/dev/null 2>&1; then
     printf 'Quickshell is missing: the picker needs it, the other commands do not.\n' >&2
@@ -36,11 +35,13 @@ else
     fi
 fi
 
+cargo build --release --quiet --locked --manifest-path "$root/Cargo.toml" --target-dir "$root/target"
+
 mkdir -p -- "$data/applications" "${link%/*}" "${icon%/*}"
 new=$(mktemp -d "$data/.foredge.XXXXXX")
 trap 'rm -rf -- "$new"' EXIT
 cp -R -- "$root/foredge" "$root/lib" "$root/ui" "$root/LICENSE" "$new/"
-rm -rf -- "$new/lib/__pycache__"
+install -D -- "$root/target/release/foredge" "$new/bin/foredge"
 chmod 755 "$new"
 # Swapped in whole, so an open picker or a login restore never meets half of it.
 if [ -e "$app" ]; then mv -- "$app" "$new.old"; fi

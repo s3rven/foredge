@@ -1,6 +1,5 @@
-"""Live wallpaper player: pause rules, Hyprland events and the control commands."""
+"""Live wallpaper player: Hyprland events and the control commands. The pause rules are tested in src/live.rs."""
 
-import importlib.util
 import json
 import os
 from pathlib import Path
@@ -14,55 +13,15 @@ import time
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
-spec = importlib.util.spec_from_file_location("live_wallpaper", ROOT / "lib/live-wallpaper.py")
-live = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(live)
+FOREDGE = str(ROOT / "foredge")
 
 
 def monitor(name, ws, special=0):
     return {"name": name, "activeWorkspace": {"id": ws}, "specialWorkspace": {"id": special}}
 
 
-class Rules(unittest.TestCase):
-    workspaces = [
-        {"id": 1, "windows": 2, "hasfullscreen": False},
-        {"id": 2, "windows": 1, "hasfullscreen": True},
-        {"id": 3, "windows": 0, "hasfullscreen": False},
-        {"id": -98, "windows": 1, "hasfullscreen": False},
-    ]
-
-    def covered(self, policy, *monitors):
-        return live.covered_outputs(policy, list(monitors), self.workspaces)
-
-    def test_never_always_plays(self):
-        self.assertEqual(self.covered("never", monitor("A", 2)), set())
-
-    def test_covered_pauses_only_behind_fullscreen_or_maximized(self):
-        self.assertEqual(self.covered("covered", monitor("A", 1), monitor("B", 2)), {"B"})
-
-    def test_windows_pauses_any_occupied_visible_workspace(self):
-        self.assertEqual(self.covered("windows", monitor("A", 1), monitor("B", 3)), {"A"})
-
-    def test_open_scratchpad_counts_as_a_window(self):
-        self.assertEqual(self.covered("windows", monitor("A", 3, special=-98)), {"A"})
-
-    def test_unknown_workspace_is_not_covered(self):
-        self.assertEqual(self.covered("windows", monitor("A", 42)), set())
-
-    def test_057_address_only_workspaces_never_collide(self):
-        # 0.57 shape: special/named workspaces carry an address and no id.
-        empty = {"address": "1", "id": 1, "windows": 0, "hasfullscreen": False}
-        scratch = {"address": "special:scratchpad", "windows": 1, "hasfullscreen": False}
-        named = {"address": "name:game", "windows": 1, "hasfullscreen": True}
-        idle = {"address": "special:magic", "windows": 0, "hasfullscreen": False}
-        def mon(active, special=None):
-            return {"name": "A", "activeWorkspace": {"address": active["address"]},
-                    "specialWorkspace": {"address": special["address"] if special else ""}}
-        for order in ([empty, scratch, named, idle], [idle, named, scratch, empty]):
-            with self.subTest(order=[w["address"] for w in order]):
-                self.assertEqual(live.covered_outputs("windows", [mon(empty, scratch)], order), {"A"})
-                self.assertEqual(live.covered_outputs("covered", [mon(named, idle)], order), {"A"})
-                self.assertEqual(live.covered_outputs("windows", [mon(empty)], order), set())
+# Without a PATH the shell in front of it finds nothing either.
+PROGRAM = str(ROOT / "target/release/foredge")
 
 
 class Controls(unittest.TestCase):
@@ -72,7 +31,7 @@ class Controls(unittest.TestCase):
             env = dict(os.environ, HOME=tmp, XDG_STATE_HOME=str(root / "state"),
                        XDG_CACHE_HOME=str(root / "cache"), XDG_RUNTIME_DIR="", PATH="")
             def cli(*args):
-                return subprocess.run([sys.executable, str(ROOT / "lib/live-wallpaper.py"), *args],
+                return subprocess.run([PROGRAM, "live", *args],
                                       env=env, capture_output=True, text=True, timeout=5)
             self.assertEqual(cli("pause").returncode, 0)
             self.assertEqual(cli("idle").returncode, 0)
@@ -158,14 +117,14 @@ while True:
             time.sleep(0.03)
         self.fail(f"timed out; trace: {self.trace.read_text() if self.trace.exists() else ''}")
 
-    def start(self, policy):
+    def start(self, policy, outputs="eDP-2,DP-3"):
         self.state.mkdir(parents=True, exist_ok=True)
         (self.state / "foredge").mkdir(exist_ok=True)
         (self.state / "foredge" / "live-pause-when").write_text(policy + "\n")
-        proc = subprocess.Popen([sys.executable, str(ROOT / "lib/live-wallpaper.py"), "run", "clip.mp4", "eDP-2,DP-3"],
+        proc = subprocess.Popen([FOREDGE, "live", "run", "clip.mp4", outputs],
                                 env=self.env)
         self.addCleanup(lambda: (proc.poll() is None and proc.terminate(), proc.wait(5)))
-        self.wait_for(lambda: len(self.records("start_paused")) == 2 and self.events)
+        self.wait_for(lambda: len(self.records("start_paused")) == len(outputs.split(",")) and self.events)
         return proc
 
     def test_hidden_output_starts_paused_and_events_resume_it(self):
@@ -179,7 +138,7 @@ while True:
         self.wait_for(lambda: self.records("cmd"))
         self.assertEqual(self.records("cmd"), [{"out": "eDP-2", "cmd": ["set_property", "pause", False]}])
         proc.terminate()
-        self.assertEqual(proc.wait(5), 0)
+        self.assertEqual(proc.wait(1), 0, "a player hears that it should stop")
 
     def test_manual_pause_overrides_policy_via_sighup(self):
         proc = self.start("never")
@@ -191,7 +150,7 @@ while True:
 
     def test_idle_pauses_without_touching_the_manual_pause(self):
         proc = self.start("never")
-        cli = lambda c: subprocess.run([sys.executable, str(ROOT / "lib/live-wallpaper.py"), c], env=self.env)
+        cli = lambda c: subprocess.run([FOREDGE, "live", c], env=self.env)
         cli("idle")
         proc.send_signal(signal.SIGHUP)  # the stub systemctl cannot deliver it
         self.wait_for(lambda: len(self.records("cmd")) == 2)
@@ -204,7 +163,7 @@ while True:
     def test_restarted_compositor_ignores_previous_compositors_idle_marker(self):
         old = Path(self.tmp.name) / "hypr" / "old"
         old.mkdir()
-        subprocess.run([sys.executable, str(ROOT / "lib/live-wallpaper.py"), "idle"],
+        subprocess.run([FOREDGE, "live", "idle"],
                        env=self.env | {"HYPRLAND_INSTANCE_SIGNATURE": "old"}, check=True, timeout=5)
         self.start("never")
         self.assertTrue(all(not record["start_paused"] for record in self.records("start_paused")))
@@ -224,6 +183,10 @@ while True:
                 self.assertEqual([(r["out"], r["cmd"][2]) for r in self.records("cmd")],
                                  [("DP-3", True), ("DP-3", False)])
 
+    def test_a_clip_on_all_outputs_is_not_taken_for_an_unplugged_one(self):
+        self.start("covered", "ALL")
+        self.assertEqual([r["start_paused"] for r in self.records("start_paused")], [False])
+
     def test_dead_player_keeps_the_others_playing(self):
         proc = self.start("never")
         subprocess.run(["pkill", "-f", f"{self.tmp.name}/bin/mpvpaper -o .* DP-3 "])
@@ -237,7 +200,7 @@ while True:
         self.assertNotEqual(proc.wait(5), 0)
 
     def test_policy_command_validates_and_persists(self):
-        cli = lambda *a: subprocess.run([sys.executable, str(ROOT / "lib/live-wallpaper.py"), *a],
+        cli = lambda *a: subprocess.run([FOREDGE, "live", *a],
                                         env=self.env, capture_output=True, text=True)
         self.assertEqual(cli("policy", "sometimes").returncode, 2)
         self.assertEqual(cli("policy", "windows").returncode, 0)

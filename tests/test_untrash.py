@@ -1,6 +1,5 @@
 import os
 import subprocess
-import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -28,7 +27,7 @@ class Untrash(unittest.TestCase):
         os.utime(info, (1000 - age, 1000 - age))
 
     def restore(self):
-        return subprocess.run([sys.executable, str(ROOT / "lib/untrash.py"), str(self.file)], env=self.env, timeout=10).returncode
+        return subprocess.run([str(ROOT / "foredge"), "untrash", str(self.file)], env=self.env, stderr=subprocess.DEVNULL, timeout=10).returncode
 
     def test_the_newest_one_comes_back_with_its_name(self):
         self.throw("old", name="a.png", age=50)
