@@ -4,7 +4,7 @@ A full-screen wallpaper picker for Wayland. Your library is a book lying open ov
 the desktop: the wallpaper in front is at its real size and place, the rest fan out
 to both sides, down to page edges in their own colours. Nothing changes until Enter.
 
-![The library open at a snowy forest, a favourite with its corner folded](docs/open.webp)
+![Leafing through wallpapers, choosing a theme colour, finding a live one and setting it](docs/demo.webp)
 
 The *fore-edge* is the edge of a book where the pages open. Painters used to hide
 pictures there that only show when the pages are fanned.
@@ -33,6 +33,9 @@ Then bind it. On Hyprland, also turn off the layer animation, as it has its own:
 bind = SUPER SHIFT, W, exec, ~/.local/bin/foredge
 layerrule = no_anim on, match:namespace foredge
 ```
+
+The first open makes thumbnails in the background, about 25 seconds for 500
+pictures; you can already leaf through them meanwhile. A list of 5000 opens in 0.6 s.
 
 `./install.sh --uninstall` removes it and leaves your settings and favourites.
 
