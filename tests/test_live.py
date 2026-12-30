@@ -246,5 +246,17 @@ while True:
         self.assertEqual((status["policy"], status["paused"]), ("windows", True))
 
 
+    def test_an_output_plugged_in_later_gets_the_clip_too(self):
+        self.env["AWWW_BLACKOUT_MATCH"] = "side panel"
+        self.start("never")
+        self.monitors.append(monitor("HDMI-A-1", 5))
+        self.monitors.append(dict(monitor("DP-9", 6), description="Side Panel"))
+        self.events[0].sendall(b"monitoradded>>HDMI-A-1\nmonitoraddedv2>>2,HDMI-A-1,TV\n")
+        self.wait_for(lambda: len(self.records("start_paused")) == 3)
+        self.events[0].sendall(b"monitoraddedv2>>2,HDMI-A-1,TV\n")
+        time.sleep(0.3)
+        self.assertEqual([r["out"] for r in self.records("start_paused")][2:], ["HDMI-A-1"])
+
+
 if __name__ == "__main__":
     unittest.main()

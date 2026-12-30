@@ -25,6 +25,7 @@ the runtime dir and never outlives the session, unlike a manual pause.
 import json
 import hashlib
 import os
+import re
 import select
 import signal
 import socket
@@ -161,6 +162,28 @@ def run(video, outputs):
         return {o: held or o in hidden for o in outputs}
 
     players, sockets = {}, {}
+    blackout = os.environ.get("AWWW_BLACKOUT_MATCH", "")
+
+    def start(out, paused):
+        # Output names are external input; never interpret one as a path.
+        key = hashlib.sha256(out.encode()).hexdigest()[:12]
+        sockets[out] = os.path.join(PLAYER_RUNTIME, f"mpv-{key}.sock")
+        # Start paused when hidden, so a covered wallpaper never decodes a frame.
+        opts = f"{MPV_OPTIONS} really-quiet input-ipc-server={json.dumps(sockets[out], ensure_ascii=False)}" + (" pause" if paused else "")
+        players[out] = subprocess.Popen(["mpvpaper", "-o", opts, out, video],
+                                        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                        stderr=subprocess.DEVNULL)
+
+    def newcomers():
+        """Outputs plugged in since: they get the clip too, unless they are kept dark."""
+        if outputs == ["ALL"]:
+            return []
+        try:
+            monitors = hypr_query("monitors")
+            return [m["name"] for m in monitors if m.get("name") and m["name"] not in players
+                    and not (blackout and re.search(blackout, f"{m['name']} {m.get('description', '')}", re.I))]
+        except (OSError, ValueError, re.error):
+            return []
 
     wake_r, wake_w = os.pipe()
     os.set_blocking(wake_w, False)
@@ -177,14 +200,7 @@ def run(video, outputs):
     try:
         want = wanted()
         for out in outputs:
-            # Output names are external input; never interpret one as a path.
-            key = hashlib.sha256(out.encode()).hexdigest()[:12]
-            sockets[out] = os.path.join(PLAYER_RUNTIME, f"mpv-{key}.sock")
-            # Start paused when hidden, so a covered wallpaper never decodes a frame.
-            opts = f"{MPV_OPTIONS} really-quiet input-ipc-server={json.dumps(sockets[out], ensure_ascii=False)}" + (" pause" if want[out] else "")
-            players[out] = subprocess.Popen(["mpvpaper", "-o", opts, out, video],
-                                            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                                            stderr=subprocess.DEVNULL)
+            start(out, want[out])
         applied = dict(want)
 
         while not stop:
@@ -207,7 +223,14 @@ def run(video, outputs):
                     return 0
                 buf += chunk
                 *lines, buf = buf.split(b"\n")
-                dirty |= any(line.split(b">>", 1)[0].decode(errors="replace") in EVENTS for line in lines)
+                seen = {line.split(b">>", 1)[0].decode(errors="replace") for line in lines}
+                dirty |= not seen.isdisjoint(EVENTS)
+                if seen & {"monitoradded", "monitoraddedv2"}:
+                    for out in newcomers():
+                        if out not in outputs:
+                            outputs.append(out)
+                        start(out, wanted()[out])
+                        applied[out] = wanted()[out]
             if not dirty:
                 continue
             retry_at = None

@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Start awww for the compositor session and restore the last picker selection.
+# With "if-lost": leave a clip that is still playing alone.
 set -uo pipefail
 
 script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" 2>/dev/null && pwd -P)
@@ -30,6 +31,17 @@ wallpaper=""
 if [ -r "$wallpaper_state" ]; then
     IFS= read -r wallpaper <"$wallpaper_state" || true
 fi
+if [ "${1:-}" = if-lost ] && is_live "$wallpaper" && [ -f "$wallpaper" ] \
+    && timeout 3 systemctl --user is-active --quiet wallpaper-live.service 2>/dev/null; then exit 0; fi
+# Moved, renamed, or on a drive that is not there yet: show the last one that still is. The
+# saved choice stays, so it comes back with its drive.
+if [ -n "$wallpaper" ] && [ ! -f "$wallpaper" ]; then
+    picker_state="$state_dir/$FOREDGE_NAME"
+    while IFS= read -r stand_in; do
+        if [ -f "$stand_in" ]; then wallpaper=$stand_in; break; fi
+    done < <(cat -- "${WALLPAPER_PICKER_PREVIOUS:-$picker_state/previous}" 2>/dev/null
+        tac -- "${WALLPAPER_PICKER_HISTORY:-$picker_state/history}" 2>/dev/null | cut -f2-)
+fi
 
 status=0
 if [ -n "$wallpaper" ] && [ -f "$wallpaper" ]; then
@@ -40,7 +52,7 @@ if [ -n "$wallpaper" ] && [ -f "$wallpaper" ]; then
         if output=$(awww_img_targeted "$wallpaper" "${saved_fit_args[@]}" \
             --transition-type none 2>&1); then
             # Repair the lock-screen link only once the selection was restored.
-            poster=$(still_for "$wallpaper") || exit $?
+            poster=$(desktop_image "$wallpaper") || exit $?
             exec ln -sfnT -- "$poster" "$wallpaper_link"
         else
             status=$?

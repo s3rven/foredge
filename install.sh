@@ -27,7 +27,14 @@ missing=()
 for tool in awww jq python3 flock; do command -v "$tool" >/dev/null 2>&1 || missing+=("$tool"); done
 command -v magick >/dev/null 2>&1 || command -v convert >/dev/null 2>&1 || missing+=(imagemagick)
 [ "${#missing[@]}" -eq 0 ] || { printf 'Install these first: %s\n' "${missing[*]}" >&2; exit 1; }
-command -v quickshell >/dev/null 2>&1 || printf 'Quickshell is missing: the picker needs it, the other commands do not.\n' >&2
+if ! command -v quickshell >/dev/null 2>&1; then
+    printf 'Quickshell is missing: the picker needs it, the other commands do not.\n' >&2
+else
+    have=$(quickshell --version 2>/dev/null | grep -oE '[0-9]+(\.[0-9]+)+' | head -n 1) || have=""
+    if [ -n "$have" ] && [ "$(printf '%s\n' 0.3 "$have" | sort -V | head -n 1)" != 0.3 ]; then
+        printf 'Quickshell %s is too old for the picker: it needs 0.3 or newer.\n' "$have" >&2
+    fi
+fi
 
 mkdir -p -- "$data/applications" "${link%/*}" "${icon%/*}"
 new=$(mktemp -d "$data/.foredge.XXXXXX")
@@ -42,4 +49,7 @@ rm -rf -- "$new.old"
 ln -sfn -- "$app/foredge" "$link"
 install -m 644 -- "$root/share/foredge.svg" "$icon"
 sed "s|@BIN@|$link|" "$root/share/foredge.desktop" >"$entry"
-printf 'Installed. Run foredge, or bind a key to %s\n' "$link"
+case ":$PATH:" in *":${link%/*}:"*) run=foredge ;; *) run=$link ;; esac
+printf 'Installed. Run %s, or bind a key to %s\n' "$run" "$link"
+printf 'Pictures come from %s; WALLPAPER_DIR in ~/.config/foredge/env changes that.\n' "${WALLPAPER_DIR:-$HOME/Pictures/wallpaper}"
+printf 'Nothing brings the wallpaper back after a restart until "foredge restore" runs at login; the README has the lines.\n'

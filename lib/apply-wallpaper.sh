@@ -7,7 +7,7 @@ script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 # shellcheck source=awww-lib.sh
 . "$script_dir/awww-lib.sh"
 
-wallpaper=$(realpath -e -- "$1")
+wallpaper=$(library_path "$1")
 if [ ! -f "$wallpaper" ] || [ ! -r "$wallpaper" ]; then
     printf 'Wallpaper is not a readable file.\n' >&2
     exit 1
@@ -110,7 +110,9 @@ atomic_write "$request_state" "$request_token"
 exec 9>"$apply_lock"
 flock -w 20 9 || { printf 'Another wallpaper apply is still running. Try again.\n' >&2; exit 1; }
 [ "$(cat "$request_state" 2>/dev/null)" = "$request_token" ] || exit 0
-if [ "${WALLPAPER_PICKER_LOG:-0}" = 1 ]; then exec 2>"$state_dir/last-apply.log"; fi
+# From a keybind nobody sees stderr; in a terminal it belongs there.
+log=""
+if [ "${WALLPAPER_PICKER_LOG:-0}" = 1 ] && [ ! -t 2 ]; then log="$state_dir/last-apply.log"; exec 2>"$log"; fi
 
 old_wallpaper=$(cat "$wallpaper_state" 2>/dev/null || true)
 old_fit=$(cat "$fit_state" 2>/dev/null || true)
@@ -145,10 +147,13 @@ finish() {
         if $attempted && [ -f "$old_wallpaper" ]; then
             awww_img_targeted "$old_wallpaper" "${old_fit_args[@]}" --transition-type none >/dev/null 2>&1 || true
         fi
+        # The first thing that was said is the reason; the stage is only where it happened.
+        reason=""
+        if [ -n "$log" ]; then { IFS= read -r reason <"$log"; } 2>/dev/null || true; fi
         printf 'Wallpaper apply failed while %s (exit %s).\n' "$stage" "$rc" >&2
         if command -v notify-send >/dev/null 2>&1; then
-            notify-send --app-name='Wallpaper Picker' 'Wallpaper apply failed' \
-                "Could not finish $stage. See $state_dir/last-apply.log for launcher applies." 9>&- >/dev/null 2>&1 || true
+            notify-send --app-name=Foredge 'The wallpaper was not changed' \
+                "${reason:-Failed while $stage.}" 9>&- >/dev/null 2>&1 || true
         fi
     fi
     rm -f -- "$link_tmp"
@@ -162,6 +167,8 @@ trap 'exit 143' TERM
 if is_live "$wallpaper"; then live_require_tools; fi
 awww_ensure_ready
 stage='setting the wallpaper'
+# A pause belongs to the clip it was made on; choosing another one means playing it.
+if is_live "$wallpaper" && [ "$wallpaper" != "$old_wallpaper" ]; then rm -f -- "$state_dir/live-paused"; fi
 attempted=true
 args=(--resize "$resize" --filter "$filter" --crop-gravity "$gravity"
       --transition-type "$transition" --transition-duration "$duration"
@@ -177,7 +184,7 @@ fi
 
 stage='saving the wallpaper'
 committing=true
-poster=$(still_for "$wallpaper")
+poster=$(desktop_image "$wallpaper")
 mkdir -p -- "${wallpaper_link%/*}"
 ln -s -- "$poster" "$link_tmp"
 mv -fT -- "$link_tmp" "$wallpaper_link"
@@ -231,7 +238,7 @@ if [ -n "${WALLPAPER_PICKER_POST_APPLY:-}" ] \
     if ! timeout 10 "$WALLPAPER_PICKER_POST_APPLY" "$wallpaper" 9>&-; then
         printf 'Wallpaper set, but the post-apply hook failed or timed out.\n' >&2
         if command -v notify-send >/dev/null 2>&1; then
-            notify-send --app-name='Wallpaper Picker' 'Wallpaper set' 'The optional post-apply hook failed; check last-apply.log.' 9>&- >/dev/null 2>&1 || true
+            notify-send --app-name=Foredge 'Wallpaper set' "The optional post-apply hook failed; see $state_dir/last-apply.log." 9>&- >/dev/null 2>&1 || true
         fi
     fi
 fi

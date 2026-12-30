@@ -4,6 +4,7 @@ import fcntl
 import json
 import os
 from pathlib import Path
+import shutil
 import signal
 import subprocess
 import sys
@@ -600,6 +601,86 @@ elif 'show' in sys.argv:
         self.assertFalse(any(str(self.new) in call for call in self.images()))
         self.assertTrue(any(str(newest) in call for call in self.images()))
         self.assertEqual(self.current.read_text().strip(), str(newest))
+
+
+    def turned_photo(self, name="phone.jpg", orientation=6):
+        """A JPEG as a phone writes it: pixels lying down, and a note saying which way is up."""
+        path = self.home / name
+        subprocess.run([shutil.which("magick") or "convert", "-size", "40x20", "xc:#336699", f"jpg:{path}"], check=True)
+        tiff = b"II*\0\x08\0\0\0\x01\0\x12\x01\x03\0\x01\0\0\0" + bytes([orientation, 0, 0, 0]) + b"\0\0\0\0"
+        exif = b"Exif\0\0" + tiff
+        data = path.read_bytes()
+        path.write_bytes(data[:2] + b"\xff\xe1" + (len(exif) + 2).to_bytes(2, "big") + exif + data[2:])
+        return path
+
+    def test_a_turned_photo_reaches_the_desktop_upright(self):
+        self.new = self.turned_photo()
+        self.assertEqual(self.apply().returncode, 0)
+        shown = next(c for c in self.images() if "eDP-2" in c)[1]
+        self.assertNotEqual(shown, str(self.new))
+        size = subprocess.run([*(["magick", "identify"] if shutil.which("magick") else ["identify"]), "-format", "%wx%h", shown],
+                              capture_output=True, text=True).stdout
+        self.assertEqual(size, "20x40")
+        self.assertEqual((self.state / "current-image").resolve(), Path(shown))
+        self.assertEqual(self.current.read_text(), f"{self.new}\n")
+        self.new = self.turned_photo("camera.jpg", orientation=1)
+        self.assertEqual(self.apply().returncode, 0)
+        self.assertTrue(any(str(self.new) in c for c in self.images()))
+
+    def test_a_linked_picture_is_set_under_its_name_in_the_library(self):
+        real = self.home / "real library"
+        (real / "Sea").mkdir(parents=True)
+        (real / "Sea/linked.png").symlink_to(self.new)
+        (self.home / "library").symlink_to(real)
+        self.env["WALLPAPER_DIR"] = str(self.home / "library")
+        for given in (self.home / "library/Sea/linked.png", real / "Sea/linked.png"):
+            self.assertEqual(self.run_script("apply-wallpaper.sh", given, "none").returncode, 0)
+            self.assertEqual(self.current.read_text(), f"{real / 'Sea/linked.png'}\n")
+        outside = self.home / "outside.png"
+        outside.symlink_to(self.new)
+        self.assertEqual(self.run_script("apply-wallpaper.sh", outside, "none").returncode, 0)
+        self.assertEqual(self.current.read_text(), f"{self.new}\n")
+
+    def test_a_failure_says_why(self):
+        self.program("systemctl", "sys.exit(1)")
+        self.env["WALLPAPER_PICKER_LOG"] = "1"
+        self.new = self.home / "clip.mp4"
+        self.new.touch()
+        self.assertNotEqual(self.apply().returncode, 0)
+        self.assertIn("require a running systemd user session", self.calls("notify-send")[-1][-1])
+
+    def test_a_new_clip_plays_although_the_last_one_was_paused(self):
+        paused = self.state / "live-paused"
+        clip = self.home / "clip.mp4"
+        clip.touch()
+        self.program("ffmpeg", "open(sys.argv[-1], 'w').write('still')")
+        paused.touch()
+        self.assertEqual(self.apply().returncode, 0)
+        self.assertTrue(paused.exists(), "a still has nothing to do with it")
+        self.new = clip
+        self.assertEqual(self.apply().returncode, 0)
+        self.assertFalse(paused.exists())
+        paused.touch()
+        self.assertEqual(self.apply().returncode, 0)
+        self.assertTrue(paused.exists(), "the same clip again stays paused")
+
+    def test_restore_shows_the_last_picture_that_is_still_there(self):
+        self.current.write_text(f"{self.home}/unplugged/drive.png\n")
+        (self.state / "previous").write_text(f"{self.home}/gone too.png\n")
+        (self.state / "history").write_text(f"2026-01-01T00:00:00+0200\t{self.old}\n2026-01-02T00:00:00+0200\t{self.new}\n2026-01-03T00:00:00+0200\t{self.home}/gone.png\n")
+        self.assertEqual(self.run_script("restore-wallpaper.sh").returncode, 0)
+        self.assertTrue(any(str(self.new) in c for c in self.images()))
+        self.assertEqual(self.current.read_text(), f"{self.home}/unplugged/drive.png\n")
+
+    def test_choosing_the_current_wallpaper_repairs_only_what_was_lost(self):
+        self.assertEqual(self.run_script("restore-wallpaper.sh", "if-lost").returncode, 0)
+        self.assertTrue(any(str(self.old) in c for c in self.images()))
+        clip = self.home / "clip.mp4"
+        clip.touch()
+        self.current.write_text(f"{clip}\n")
+        before = len(self.images())
+        self.assertEqual(self.run_script("restore-wallpaper.sh", "if-lost").returncode, 0)
+        self.assertEqual(len(self.images()), before, "a clip that plays is left alone")
 
 
 if __name__ == "__main__":

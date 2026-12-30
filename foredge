@@ -10,11 +10,11 @@ usage() {
     cat <<'TEXT'
 foredge                 open the picker; again closes it
 foredge set FILE        set a picture or a clip
-foredge random          set another still at random
+foredge random          set another still at random, not one you just had
 foredge previous        go back to the last wallpaper; again swaps back
 foredge live [ACTION]   toggle, pause, resume or status of a live wallpaper
 foredge import FILE...  add clips, converted to play cheaply
-foredge restore         put the wallpaper back at login
+foredge restore         put the wallpaper back; run it at login
 TEXT
 }
 
@@ -48,7 +48,14 @@ open_picker() {
     # NVIDIA's would wake a sleeping card.
     export QT_FFMPEG_DECODING_HW_DEVICE_TYPES="${QT_FFMPEG_DECODING_HW_DEVICE_TYPES:-vaapi}"
     export QT_FFMPEG_ENCODING_HW_DEVICE_TYPES="${QT_FFMPEG_ENCODING_HW_DEVICE_TYPES:-vaapi}"
-    exec "$shell" -p "$root/ui" --no-color >"$XDG_RUNTIME_DIR/foredge.log" 2>&1
+    # Big movement off in Hyprland is off here too.
+    if [ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ] && command -v hyprctl >/dev/null 2>&1; then
+        case $(hyprctl getoption animations:enabled -j 2>/dev/null) in *'"bool": false'*|*'"int": 0'*) export FOREDGE_STILL=1 ;; esac
+    fi
+    answer=0
+    "$shell" -p "$root/ui" --no-color >"$XDG_RUNTIME_DIR/foredge.log" 2>&1 || answer=$?
+    # Closing is 0 and being told to stop is a signal; these are a window that could not load.
+    case $answer in 0|130|137|143) ;; *) fail "The picker could not open. $XDG_RUNTIME_DIR/foredge.log says why." "$answer" ;; esac
 }
 
 command=${1:-open}
@@ -60,7 +67,7 @@ case "$command" in
         if [ ! -f "$1" ] || [ ! -r "$1" ]; then fail "Not a readable file: $1" 66; fi
         apply "$1" ;;
     random)
-        chosen=$(WALLPAPER_PICKER_CACHE_ONLY=1 bash "$root/lib/scan-wallpapers.sh" | python3 "$root/lib/pick-random.py") \
+        chosen=$(WALLPAPER_PICKER_CACHE_ONLY=1 bash "$root/lib/scan-wallpapers.sh" | python3 "$root/lib/pick-random.py" "${WALLPAPER_PICKER_HISTORY:-$state/history}") \
             || fail 'No other still wallpapers in the library.'
         apply "$chosen" ;;
     previous)

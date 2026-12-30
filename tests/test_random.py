@@ -29,5 +29,21 @@ class RandomWallpaper(unittest.TestCase):
         self.assertIsNone(pick_random.choose([line("Sea/now.png", 1), "broken line\n"]))
 
 
+    def test_pictures_used_lately_rest_until_half_the_library_had_a_turn(self):
+        offered = []
+
+        def pick(values):
+            offered.append(values)
+            return values[0]
+        lines = [line(f"Sea/{name}.png") for name in ("a", "b", "b-red", "c", "d")]
+        past = [f"2026-01-01T00:00:00+0200\t/w/Sea/{name}.png\n" for name in ("c", "a", "gone", "b-red", "a")]
+        pick_random.choose(lines, pick, past)
+        self.assertEqual(offered[0], [["/w/Sea/c.png"], ["/w/Sea/d.png"]])
+        self.assertEqual(pick_random.choose([line("Sea/a.png")], pick, past), "/w/Sea/a.png")
+
+    def test_every_folder_the_picker_calls_archived_is_left_out(self):
+        self.assertIsNone(pick_random.choose([line("archive/x.png"), line("Old/y.png"), line("Live/anim.gif")]))
+
+
 if __name__ == "__main__":
     unittest.main()

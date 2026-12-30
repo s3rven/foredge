@@ -123,5 +123,32 @@ class Command(unittest.TestCase):
         self.assertEqual((self.app / "novel.txt").read_text(), "mine")
 
 
+    def test_random_survives_a_name_that_is_not_utf8(self):
+        name = os.fsencode(self.walls) + b"/caf\xe9.png"
+        os.rename(self.picture("x.png"), name)
+        self.foredge("random")
+        self.assertEqual((self.home / "applied").read_bytes().splitlines()[0], name)
+
+    def test_a_picker_that_cannot_open_says_so(self):
+        runtime = self.home / "run"
+        runtime.mkdir()
+        self.program("quickshell", "echo 'module not found'; exit 255")
+        run = self.foredge(XDG_RUNTIME_DIR=str(runtime), code=255)
+        self.assertIn(f"{runtime}/foredge.log", run.stderr)
+        self.assertIn("module not found", (runtime / "foredge.log").read_text())
+
+    def test_the_installer_names_a_command_that_works_and_an_old_quickshell(self):
+        self.program("quickshell", "echo 'quickshell 0.2.1, revision abc'")
+        run = self.install()
+        self.assertIn("0.2.1 is too old", run.stderr)
+        self.assertIn(f"Run {self.home}/.local/bin/foredge,", run.stdout)
+        self.assertIn(str(self.walls), run.stdout)
+        self.program("quickshell", "echo 'Quickshell 0.10.0 (revision , distributed by X)'")
+        self.env["PATH"] = f"{self.home}/.local/bin:{self.env['PATH']}"
+        run = self.install()
+        self.assertEqual(run.stderr, "")
+        self.assertIn("Run foredge,", run.stdout)
+
+
 if __name__ == "__main__":
     unittest.main()

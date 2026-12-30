@@ -39,7 +39,7 @@ if 'broken' in source.name and os.environ['TEST_FAIL_STAGE'] == stage:
     sys.exit(9)
 output.write_bytes(b'encoded')
 if os.environ['TEST_OUTPUT_RACE'] == '1' and not loop:
-    Path(str(output).split('.mp4.', 1)[0] + '.mp4').write_bytes(b'existing import')
+    Path(output).with_name(Path(output).name.split('.mp4.', 1)[0].lstrip('.') + '.mp4').write_bytes(b'existing import')
 """)
 
     def program(self, name, body):

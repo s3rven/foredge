@@ -65,6 +65,43 @@ class ScanRecords(unittest.TestCase):
         self.assertEqual(set(rows), {str(good)})
         self.assertEqual(len(rows[str(good)]), 8)
 
+    def test_links_and_every_picture_format_are_listed_and_hidden_names_are_not(self):
+        store = self.home / 'store'
+        (store / 'Nature').mkdir(parents=True)
+        for name in ('one.png', 'Nature/two.JXL'):
+            (store / name).touch()
+        (self.library / 'linked.png').symlink_to(store / 'one.png')
+        (self.library / 'Nature').symlink_to(store / 'Nature')
+        (self.library / 'broken.png').symlink_to(store / 'none.png')
+        for name in ('moving.gif', 'sea.avif', '._sea.jpg', '.Trash-1000/files/thrown.png', '.rain.mp4.42.tmp.mp4'):
+            (self.library / name).parent.mkdir(parents=True, exist_ok=True)
+            (self.library / name).touch()
+        rows = self.scan()
+        self.assertEqual({str(Path(path).relative_to(self.library)) for path in rows},
+                         {'linked.png', 'Nature/two.JXL', 'moving.gif', 'sea.avif'})
+        self.assertEqual(rows[str(self.library / 'Nature/two.JXL')][5], 'Nature')
+
+    def test_an_older_file_in_a_pictures_place_gets_its_own_preview_and_colour(self):
+        magick = shutil.which('magick') or 'convert'
+        image, other = self.library / 'lake.png', self.home / 'other.png'
+        subprocess.run([magick, '-size', '64x40', 'xc:#cc2222', image], check=True)
+        subprocess.run([magick, '-size', '64x40', 'xc:#22aa22', other], check=True)
+        os.utime(other, (1_600_000_000, 1_600_000_000))
+
+        def colour():
+            self.scan(WALLPAPER_PICKER_CACHE_ONLY='0')
+            for _ in range(100):
+                if self.scan()[str(image)][4]:
+                    return self.scan()[str(image)][4].upper()
+                time.sleep(0.05)
+        self.assertEqual(colour(), '#CC2222')
+        os.replace(other, image)
+        self.assertEqual(self.scan()[str(image)][4], '')
+        self.assertEqual(colour(), '#22AA22')
+        self.assertLess(abs(int(self.scan()[str(image)][6]) - time.time()), 60, 'it is new here, whatever its date says')
+        os.utime(image, (time.time() + 9000, time.time() + 9000))
+        self.assertEqual(colour(), '#22AA22')
+
     def test_explicit_preference_wins_over_shell_config(self):
         good = self.library / 'one.jpg'
         good.touch()

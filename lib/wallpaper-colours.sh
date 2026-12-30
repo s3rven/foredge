@@ -7,7 +7,7 @@ set -euo pipefail
 script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 # shellcheck source=image-lib.sh
 . "$script_dir/image-lib.sh"
-wallpaper=$(realpath -e -- "$1")
+wallpaper=$(library_path "$1")
 [ -f "$wallpaper" ] && [ -r "$wallpaper" ] || exit 1
 cache="$THUMB_DIR/$(thumb_hash "$wallpaper").schemes-v1"
 line_re='^[0-3]( #[[:xdigit:]]{6}([[:xdigit:]]{2})?){3}$'
@@ -55,5 +55,6 @@ fi
 grep -E "$line_re" "$tmp" >"$tmp.v" || true
 mv -f -- "$tmp.v" "$tmp"
 valid "$tmp" || { printf 'Could not extract a palette from this image.\n' >&2; exit 1; }
+touch -r "$wallpaper" -- "$tmp"
 mv -fT -- "$tmp" "$cache"
 cat -- "$cache"

@@ -39,6 +39,14 @@ m = max(mons, key=lambda m: m["width"] * m["height"])
 w, h = (m["height"], m["width"]) if m.get("transform", 0) % 2 else (m["width"], m["height"])
 print(f"{w}x{h}")' "$AWWW_BLACKOUT_MATCH" 2>/dev/null) || size=""
 fi
+if [ -z "$size" ]; then
+    # Elsewhere awww knows the outputs, in logical pixels.
+    size=$(timeout 2s awww query --json 2>/dev/null | python3 -c '
+import json, sys
+outs = [o for group in json.load(sys.stdin).values() for o in group]
+o = max(outs, key=lambda o: o["width"] * o["height"] * o["scale"] ** 2)
+print("%dx%d" % (round(o["width"] * o["scale"]), round(o["height"] * o["scale"])))' 2>/dev/null) || size=""
+fi
 size=${size:-1920x1080}
 [[ "$size" =~ ^[1-9][0-9]*x[1-9][0-9]*$ ]] || { printf 'Invalid size: %s\n' "$size" >&2; exit 2; }
 [[ "$fps_cap" =~ ^[1-9][0-9]*$ ]] || { printf 'Invalid frame rate: %s\n' "$fps_cap" >&2; exit 2; }
@@ -87,7 +95,7 @@ even = lambda v: max(2, int(v * k) // 2 * 2)
 print(fps, even(cw), even(ch))' "$fps_cap" "$w" "$h" 2>/dev/null); then
         printf 'skip %s: could not read video geometry\n' "$name" >&2; rc=1; continue
     fi
-    tmp="$out.$$.tmp.mp4"
+    tmp="$dest/.${out##*/}.$$.tmp.mp4" # hidden: a picker opened meanwhile must not list it
     if ! ffmpeg -nostdin -hide_banner -loglevel error -y -i "$src" -an \
         -vf "fps=$fps,scale=$ow:$oh:force_original_aspect_ratio=increase:flags=lanczos,crop=$ow:$oh" \
         -c:v libx264 -preset slow -crf 20 -profile:v high -pix_fmt yuv420p -g $((fps * 2)) \

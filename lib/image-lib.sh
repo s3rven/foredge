@@ -50,7 +50,7 @@ live_poster() {
         command -v ffmpeg >/dev/null 2>&1 || return 1
         mkdir -p "$LIVE_DIR" || return 1
         tmp="${dst%.png}.${BASHPID:-$$}.tmp.png"
-        if ! timeout --kill-after=1s 10s ffmpeg -nostdin -loglevel error -threads 1 -y -i "$1" -frames:v 1 "$tmp" 9>&- || ! mv -f "$tmp" "$dst"; then
+        if ! timeout --kill-after=1s 10s ffmpeg -nostdin -loglevel error -threads 1 -y -i "$1" -frames:v 1 "$tmp" 9>&- || ! touch -r "$1" -- "$tmp" || ! mv -f "$tmp" "$dst"; then
             rm -f "$tmp"
             return 1
         fi
@@ -61,6 +61,46 @@ live_poster() {
 # The image to show for wallpaper $1: itself, or a video's still.
 still_for() {
     if is_live "$1"; then live_poster "$1"; else printf '%s\n' "$1"; fi
+}
+
+# The image for awww and the lock screen. Neither reads the rotation a phone stores beside
+# the pixels, so a turned photo gets an upright copy. Only for the one being set.
+desktop_image() {
+    local dst tmp turned
+    case "${1,,}" in *.jpg|*.jpeg) ;; *) still_for "$1"; return ;; esac
+    dst="$LIVE_DIR/$(thumb_hash "$1").jpg"
+    if thumb_is_fresh "$1" "$dst"; then printf '%s\n' "$dst"; return 0; fi
+    # On stdin for the reason ensure_thumb gives: a name can hold glob characters.
+    case "${THUMB_CMD[*]:-}" in
+        magick) turned=$(timeout 5s magick identify -ping -format '%[orientation]' - <"$1" 2>/dev/null) ;;
+        convert) turned=$(timeout 5s identify -ping -format '%[orientation]' - <"$1" 2>/dev/null) ;;
+        *) turned="" ;;
+    esac
+    case "$turned" in
+        TopRight|BottomRight|BottomLeft|LeftTop|RightTop|RightBottom|LeftBottom)
+            tmp="${dst}.${BASHPID:-$$}.tmp"
+            if mkdir -p "$LIVE_DIR" && timeout --kill-after=1s 10s "${THUMB_CMD[@]}" - -auto-orient -quality 95 "jpg:$tmp" <"$1" 2>/dev/null \
+                && touch -r "$1" -- "$tmp" && mv -f "$tmp" "$dst"; then
+                printf '%s\n' "$dst"
+                return 0
+            fi
+            rm -f "$tmp" ;;
+    esac
+    printf '%s\n' "$1"
+}
+
+# The name the library lists a picture under. The folder itself is resolved, links inside it
+# are kept: a linked picture is that page, not the file it points to.
+library_path() {
+    local path typed real
+    path=$(realpath -es -- "$1") || return 1
+    typed=$(realpath -ms -- "${WALLPAPER_DIR:-$HOME/Pictures/wallpaper}")
+    real=$(realpath -m -- "$typed")
+    case "$path" in
+        "$typed"/*) printf '%s/%s\n' "$real" "${path#"$typed"/}" ;;
+        "$real"/*) printf '%s\n' "$path" ;;
+        *) realpath -e -- "$1" ;;
+    esac
 }
 
 thumb_color_path() {
@@ -145,9 +185,10 @@ color_is_fresh() {
     [[ "$line" =~ $COLOR_HINT_RE ]]
 }
 
-# True when $2 is a usable thumb for source $1 (present, non-empty, not stale).
+# True when $2 was made from source $1 as it is now. A cache file carries its source's time:
+# "newer than" would keep the old preview when an older file takes a picture's place.
 thumb_is_fresh() {
-    [ -s "$2" ] && [ "$2" -nt "$1" ]
+    [ -s "$2" ] && [ ! "$2" -nt "$1" ] && [ ! "$2" -ot "$1" ]
 }
 
 # Render src -> dst at the canonical geometry. Atomic: renders to a temp file and
@@ -161,13 +202,14 @@ ensure_thumb() {
 
     mkdir -p "${dst%/*}" || return 1
     tmp="${dst}.${BASHPID:-$$}.tmp"
+    # jpeg:size lets the decoder skip detail a preview cannot show: half the time for a 4K photo.
     # Read one frame: an animated WebP/PNG would otherwise write numbered JPEGs
     # instead of $tmp, making the atomic rename fail and rebuilding forever.
     # Open the exact path in the shell: ImageMagick expands glob characters in
     # input filenames itself, even when the shell argument was quoted.
-    if MAGICK_THREAD_LIMIT=1 timeout --kill-after=1s 10s "${THUMB_CMD[@]}" '-[0]' -auto-orient -strip \
+    if MAGICK_THREAD_LIMIT=1 timeout --kill-after=1s 10s "${THUMB_CMD[@]}" -define jpeg:size=1600x1000 '-[0]' -auto-orient -strip \
         -thumbnail "${THUMB_GEOMETRY}^" -gravity center -extent "$THUMB_GEOMETRY" \
-        -quality "$THUMB_QUALITY" "jpg:$tmp" <"$img" 2>/dev/null && mv -f "$tmp" "$dst"; then
+        -quality "$THUMB_QUALITY" "jpg:$tmp" <"$img" 2>/dev/null && touch -r "$src" -- "$tmp" && mv -f "$tmp" "$dst"; then
         return 0
     fi
     rm -f "$tmp"

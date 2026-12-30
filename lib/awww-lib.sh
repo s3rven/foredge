@@ -18,7 +18,7 @@ AWWW_BLACKOUT_COLOR="${AWWW_BLACKOUT_COLOR:-0x000000}"
 # A running process is not proof that its IPC socket is ready. Share this
 # bounded readiness check between regular applies and session/hotplug restores.
 awww_ensure_ready() {
-    command -v awww >/dev/null 2>&1 || return 127
+    command -v awww >/dev/null 2>&1 || { printf 'Install awww to set wallpapers.\n' >&2; return 127; }
     timeout --kill-after=0.2s 1s awww query >/dev/null 2>&1 && return 0
     local manager_display="" unit_state="" deadline
     if [ -n "${WAYLAND_DISPLAY:-}" ] && command -v systemctl >/dev/null 2>&1; then
@@ -127,6 +127,12 @@ _live_runtime="${XDG_RUNTIME_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}}/$FOREDGE_NAME
 _live_token="$_live_runtime/live-token"
 _live_player="$(dirname -- "${BASH_SOURCE[0]}")/live-wallpaper.py"
 
+# Held while a player is started or stopped, so a delayed start cannot slip in behind a stop
+# and play over every later still.
+_live_lock() {
+    mkdir -p -- "$_live_runtime" && exec 8>"$_live_runtime/live.lock" && flock -w 6 8
+}
+
 live_stop() {
     # A still-to-still change has no player to stop; keep it off the systemd round trip.
     if [ ! -e "$_live_token" ]; then
@@ -134,12 +140,15 @@ live_stop() {
         { IFS= read -r previous <"${WALLPAPER_STATE_FILE:-${XDG_STATE_HOME:-$HOME/.local/state}/$FOREDGE_NAME/current}"; } 2>/dev/null || true
         is_live "$previous" || return 0
     fi
-    rm -f -- "$_live_token"
-    # Stills also work in sessions without systemd. Never wait indefinitely for
-    # an unavailable user bus just to set an image.
-    if command -v systemctl >/dev/null 2>&1; then
-        timeout 3 systemctl --user stop wallpaper-live.service >/dev/null 2>&1 || true
-    fi
+    (
+        _live_lock || true
+        rm -f -- "$_live_token"
+        # Stills also work in sessions without systemd. Never wait indefinitely for
+        # an unavailable user bus just to set an image.
+        if command -v systemctl >/dev/null 2>&1; then
+            timeout 3 systemctl --user stop wallpaper-live.service >/dev/null 2>&1 || true
+        fi
+    )
 }
 
 live_require_tools() {
@@ -163,7 +172,7 @@ live_start() {
     local -a env=()
     # Only forward what is set: an empty vendor list leaves glvnd with no EGL
     # driver at all, and the player reads the rest from its environment.
-    for var in WAYLAND_DISPLAY HYPRLAND_INSTANCE_SIGNATURE XDG_RUNTIME_DIR XDG_CACHE_HOME XDG_CONFIG_HOME XDG_STATE_HOME WALLPAPER_LIVE_MPV_OPTIONS; do
+    for var in WAYLAND_DISPLAY HYPRLAND_INSTANCE_SIGNATURE XDG_RUNTIME_DIR XDG_CACHE_HOME XDG_CONFIG_HOME XDG_STATE_HOME WALLPAPER_LIVE_MPV_OPTIONS AWWW_BLACKOUT_MATCH; do
         [ -n "${!var:-}" ] && env+=(-E "$var=${!var}")
     done
     [ -n "$WALLPAPER_LIVE_EGL_VENDOR" ] && env+=(-E "__EGL_VENDOR_LIBRARY_FILENAMES=$WALLPAPER_LIVE_EGL_VENDOR")
@@ -179,8 +188,9 @@ live_start() {
     fi
     (
         sleep "$delay"
+        _live_lock || true
         [ "$(cat "$_live_token" 2>/dev/null)" = "$token" ] || exit 0
-        "${player[@]}"
+        timeout --kill-after=1s 5s "${player[@]}"
     ) 9>&- >/dev/null 2>&1 &
 }
 
@@ -204,6 +214,8 @@ awww_img_targeted() {
         live_require_tools || return $?
         video=$image
         image=$(live_poster "$video") || return 1
+    else
+        image=$(desktop_image "$image") || return 1
     fi
     # Any switch replaces the running player; a video then shows its still here.
     live_stop

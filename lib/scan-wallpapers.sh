@@ -41,9 +41,9 @@ mkdir -p "$thumb_dir"
 current=$(cat "$wallpaper_state" 2>/dev/null || true)
 case "$current" in *$'\n'*|*$'\t'*) current="" ;; esac
 
-# mtime comes straight off the find walk (-printf '%T@') rather than a stat fork
-# per file — it's free here, and the picker's "recent" sort needs it. Records are
-# "<mtime>\t<path>", so sort on field 2 to keep the by-path ordering this list
+# The time comes straight off the find walk rather than a stat fork per file. It is when the
+# file arrived or changed here (%C@): unpacked and downloaded pictures keep an old mtime, and
+# the picker's New row would miss them. Records are "<time>\t<path>", so sort on field 2 to keep the by-path ordering this list
 # has always had.
 files=()
 declare -A MTIME=()
@@ -59,15 +59,17 @@ while IFS= read -r -d '' record; do
     # outside-the-folder entry we add before the walk.
     [ "$f" = "$current" ] && [ "$include_current" = 1 ] && continue
     files+=("$f")
-done < <(find "$dir" -maxdepth "$scan_depth" -type f \
-    \( -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.png' -o -iname '*.webp' \
-       -o -iname '*.mp4' -o -iname '*.webm' -o -iname '*.mkv' \) \
-    -printf '%T@\t%p\0' 2>/dev/null | sort -z -t$'\t' -k2)
+# Links count as what they point to. Hidden names are left out: a trash on the same drive,
+# half-made imports, the ._ files a Mac leaves behind.
+done < <(find -L "$dir" -mindepth 1 -maxdepth "$scan_depth" -name '.*' -prune -o -type f \
+    \( -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.png' -o -iname '*.webp' -o -iname '*.gif' \
+       -o -iname '*.avif' -o -iname '*.jxl' -o -iname '*.mp4' -o -iname '*.webm' -o -iname '*.mkv' \) \
+    -printf '%C@\t%p\0' 2>/dev/null | sort -z -t$'\t' -k2)
 
 # The current wallpaper can live outside $dir, so the walk above may not have
 # seen it. One stat, not a per-file cost.
 if [ -n "$current" ] && [ -f "$current" ] && [ -z "${MTIME["$current"]:-}" ]; then
-    MTIME["$current"]=$(stat -c %Y -- "$current" 2>/dev/null || echo 0)
+    MTIME["$current"]=$(stat -L -c %Z -- "$current" 2>/dev/null || echo 0)
 fi
 
 # Batch path→sha1 map: one python process instead of a sha1sum fork per file
@@ -155,7 +157,7 @@ for src in "${files[@]}"; do
     brightness=""
     cached_color=""
     color_file="${thumb_dir}/${file_hash}.color"
-    if [ -s "$color_file" ] && [ "$color_file" -nt "$src" ]; then
+    if thumb_is_fresh "$src" "$color_file"; then
         { read -r cached_color < "$color_file"; } 2>/dev/null || cached_color=""
         if [[ "$cached_color" =~ $COLOR_HINT_RE ]]; then
             color_hint=${cached_color#* }
@@ -197,13 +199,13 @@ cleanup_cache() {
         rm -f -- "$orphan"
     done
 
-    # Video stills are full-size PNGs: a removed clip's stayed forever (21 of 30
+    # Video stills are full-size PNGs, upright copies of turned photos full-size JPEGs: a removed clip's stayed forever (21 of 30
     # on 2026-12-01). Hex names only, so a still mid-render (*.tmp.png) is safe.
     if [ -d "$LIVE_DIR" ]; then
         for src in "${files[@]}" "$current"; do
-            if is_live "$src"; then printf '%s/%s.png\n' "$LIVE_DIR" "$(path_sha "$src")"; fi
+            printf '%s/%s.%s\n' "$LIVE_DIR" "$(path_sha "$src")" "$(is_live "$src" && echo png || echo jpg)"
         done | sort -u >"$keep_file"
-        find "$LIVE_DIR" -maxdepth 1 -type f -regextype posix-extended -regex '.*/[0-9a-f]{40}[.]png' -print 2>/dev/null |
+        find "$LIVE_DIR" -maxdepth 1 -type f -regextype posix-extended -regex '.*/[0-9a-f]{40}[.](png|jpg)' -print 2>/dev/null |
             sort | comm -23 - "$keep_file" | while IFS= read -r orphan; do
             rm -f -- "$orphan"
         done
@@ -257,7 +259,7 @@ refresh_cache() {
             color_tmp="${c}.${BASHPID:-$$}.tmp"
             hint=$(dominant_color "$t") || exit 0
             line="v${COLOR_VERSION} $hint"
-            if [[ "$line" =~ $COLOR_HINT_RE ]] && printf '%s\n' "$line" >"$color_tmp"; then
+            if [[ "$line" =~ $COLOR_HINT_RE ]] && printf '%s\n' "$line" >"$color_tmp" && touch -r "$src" -- "$color_tmp"; then
                 mv -f "$color_tmp" "$c"
             fi
             rm -f "$color_tmp"
