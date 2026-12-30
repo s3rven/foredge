@@ -60,6 +60,19 @@ assert.deepEqual(names(ui.search(items, "rain boats")), ["wallhaven-abc123.jpg"]
 assert.equal(ui.search(items, "rain").length, 2);
 assert.equal(ui.search(items, "a.*(").length, 0);
 assert.equal(ui.search(items, "").length, items.length);
+const forest = ui.parse("/w/Meža ceļš.jpg\tMeža ceļš.jpg\t/t/a.jpg\t0\t#112233\tRoot\t1\t9", "", dir);
+assert.equal(ui.search(forest, "meza CELS").length, 1);
+assert.equal(ui.search(forest, "meža").length, 1);
+
+// A picture still without a thumbnail or colour keeps its page while both arrive.
+const early = "/w/b.png\tb.png\t/w/b.png\t0\t\tRoot\t1\t\n/w/a.png\ta.png\t/t/a.jpg\t0\t#cc2200\tRoot\t1\t40\n";
+const later = early.replace("\t/w/b.png\t0\t\tRoot\t1\t", "\t/t/b.jpg\t0\t#cc2200\tRoot\t1\t90");
+assert.equal(ui.unfinished(early), 1);
+assert.equal(ui.unfinished(later), 0);
+const before = ui.parse(early, "", dir), after = ui.refreshed(before, ui.parse(later, "", dir));
+assert.deepEqual(names(after), names(before));
+assert.equal(after.find((w) => w.name === "b.png").thumb, "/t/b.jpg");
+assert.equal(after.find((w) => w.name === "a.png"), before.find((w) => w.name === "a.png"));
 
 assert.deepEqual(plain(ui.palettes("0 #AABBCC #112233 #000000\n4 #111111 #222222 #333333\njunk\n2 #ddeeffAA #445566 #000000\n")),
   [{ index: 0, primary: "#AABBCC", tertiary: "#112233", surface: "#000000" }, { index: 2, primary: "#ddeeff", tertiary: "#445566", surface: "#000000" }]);

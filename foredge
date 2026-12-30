@@ -34,6 +34,7 @@ open_picker() {
     command -v "$shell" >/dev/null 2>&1 || fail 'Install Quickshell to open the wallpaper picker.' 127
     export WALLPAPER_DIR="${WALLPAPER_DIR:-$HOME/Pictures/wallpaper}" FOREDGE_THEME="${FOREDGE_THEME:-}"
     export FOREDGE_LIB="$root/lib" FOREDGE_STATE="$state" FOREDGE_CACHE="${XDG_CACHE_HOME:-$HOME/.cache}/$FOREDGE_NAME"
+    mkdir -p -- "$FOREDGE_STATE" "$FOREDGE_CACHE"
     # Held for as long as the picker runs; the kernel drops it whatever way it ends.
     exec 9>"${XDG_RUNTIME_DIR:?}/foredge.lock"
     if ! flock -n 9; then

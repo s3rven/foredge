@@ -119,6 +119,7 @@ Item {
         visible: false
         smooth: true
         mipmap: true
+        retainWhileLoading: true
         source: {
             if (!blades.count) return "";
             const px = blades.items.map(w => {
@@ -129,11 +130,13 @@ Item {
             return "data:image/x-portable-pixmap;base64," + Qt.btoa(text.split("").map(c => c.charCodeAt(0)));
         }
     }
+    // It loads in line behind the thumbnails. Until then the pages are plain, not holes.
+    Rectangle { id: blank; visible: false; width: 1; height: 1; color: "#26262b"; layer.enabled: true }
     ShaderEffect {
         anchors.fill: parent
         z: -blades.near * 2 // under every blade
-        visible: colours.status === Image.Ready && blades.open > 0
-        property var colours: colours
+        visible: blades.count > 0 && blades.open > 0
+        property var colours: colours.implicitWidth > 0 ? colours : blank
         property real lean: blades.lean
         property vector2d screen: Qt.vector2d(width, height)
         property real leftEdge: blades.leftEdge
@@ -172,7 +175,11 @@ Item {
                 id: lowImage
                 visible: false
                 asynchronous: true
-                source: blade.item ? blades.url(blade.item.thumb) : ""
+                // Without a thumbnail yet: the picture itself, but never at its full size.
+                readonly property bool raw: blade.item !== null && blade.item.thumb === blade.item.path
+                fillMode: Image.PreserveAspectCrop
+                sourceSize: raw ? Qt.size(800, 500) : Qt.size(0, 0)
+                source: blade.item && !(raw && blade.item.live) ? blades.url(blade.item.thumb) : ""
             }
             Image {
                 id: highImage
@@ -182,7 +189,7 @@ Item {
                 sourceSize: blades.pixels
                 // A clip has a full-size still next to its thumbnail.
                 source: blade.item && blades.resting >= 0 && Math.abs(blade.at - blades.resting) <= 1
-                    ? blades.url(blade.item.live ? blade.item.thumb.replace("/thumbs/", "/live/").replace(/\.jpg$/, ".png") : blade.item.path) : ""
+                    ? blades.url(blade.item.live ? lowImage.raw ? "" : blade.item.thumb.replace("/thumbs/", "/live/").replace(/\.jpg$/, ".png") : blade.item.path) : ""
             }
             Loader {
                 id: clip

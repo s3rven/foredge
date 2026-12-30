@@ -29,6 +29,9 @@ function readableName(name) {
     return base.replace(/[-_]+/g, " ").replace(/\b\w/g, c => c.toUpperCase());
 }
 
+// Lower case and without accents, so "meza" finds "Meža".
+function plain(text) { return text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase(); }
+
 function parse(rows, catalogue, directory) {
     let known = {};
     try {
@@ -49,11 +52,26 @@ function parse(rows, catalogue, directory) {
             mtime: parseInt(f[6], 10) || 0, group: familyOf(color),
             brightness: /^\d{1,3}$/.test((f[7] || "").trim()) ? Number(f[7]) : -1,
             title, resolution: typeof details.resolution === "string" ? details.resolution : "",
-            words: [f[1], title, folder, familyOf(color), live ? "live video" : "", ...tags].join(" ").toLowerCase(),
+            words: plain([f[1], title, folder, familyOf(color), live ? "live video" : "", ...tags].join(" ")),
         });
     }
     return out.sort((a, b) => FAMILIES.indexOf(a.group) - FAMILIES.indexOf(b.group)
         || b.brightness - a.brightness || a.name.localeCompare(b.name));
+}
+
+// Pictures that are new here have no thumbnail or colour yet; a scan makes those in the
+// background and lists the picture itself until they are there.
+function unfinished(rows) {
+    return rows.split("\n").filter(row => { const f = row.split("\t"); return f[0] && (f[2] === f[0] || !f[4]); }).length;
+}
+
+// The same pages in the same order, with what a later scan has found out about them.
+function refreshed(items, later) {
+    const known = new Map(later.map(w => [w.path, w]));
+    return items.map(w => {
+        const now = known.get(w.path);
+        return now && (now.thumb !== w.thumb || now.color !== w.color) ? now : w;
+    });
 }
 
 // A remembered scan with today's current wallpaper marked in it.
@@ -134,7 +152,7 @@ function collections(items, favourites, history, now) {
 
 // Every word must be found; words that start with a term come first.
 function search(items, query) {
-    const terms = query.toLowerCase().split(/\s+/).filter(Boolean);
+    const terms = plain(query).split(/\s+/).filter(Boolean);
     if (!terms.length) return items;
     const starts = w => terms.every(t => (" " + w.words).search(new RegExp("[\\s_-]" + t.replace(/[^a-z0-9]/g, "\\$&"))) >= 0);
     const found = items.filter(w => terms.every(t => w.words.includes(t)));

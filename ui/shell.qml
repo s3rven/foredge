@@ -75,6 +75,35 @@ ShellRoot {
                 if (!text) { root.giveUp(); return; }
                 if (text !== lastScan.text()) lastScan.setText(text);
                 if (text !== root.loaded && !root.leaving && !root.query && root.row === 0) root.load(text);
+                if (Library.unfinished(text)) filling.start();
+            }
+        }
+    }
+
+    // New pictures are filled in where they lie while the scan works on them; the book is put
+    // in colour order once, at the end.
+    Timer { id: filling; interval: 800; onTriggered: refill.running = true }
+    Process {
+        id: refill
+        property int left: -1
+        property int still: 0
+        command: ["bash", root.backend + "/scan-wallpapers.sh", root.directory]
+        environment: ({ WALLPAPER_PICKER_CACHE_ONLY: "1" })
+        stdout: StdioCollector {
+            onStreamFinished: {
+                if (!text || root.leaving) return;
+                const now = Library.unfinished(text);
+                refill.still = now === refill.left ? refill.still + 1 : 0;
+                refill.left = now;
+                // A damaged file never gets one; do not ask for it forever.
+                if ((now === 0 || refill.still > 12) && !root.stacked && !root.pending) {
+                    root.relist(text, root.item ? root.item.path : "");
+                    return;
+                }
+                root.library = Library.parse(text, catalogueFile.text(), root.directory);
+                root.items = Library.refreshed(root.items, root.library);
+                blades.items = root.items;
+                filling.start();
             }
         }
     }
@@ -172,7 +201,7 @@ ShellRoot {
         interval: 70
         onTriggered: {
             blades.resting = root.index;
-            if (root.item && !root.palettes.length) { paletteScan.wanted = root.item.path; paletteScan.running = true; }
+            root.findPalettes();
         }
     }
 
@@ -180,6 +209,7 @@ ShellRoot {
     FileView { id: schemes; blockLoading: true; printErrors: false }
     function dress() {
         paletteTouched = false;
+        paletteScan.asked = paletteScan.running ? paletteScan.asked : "";
         if (!item) return;
         const cached = item.thumb.replace(/\.jpg$/, ".schemes-v1");
         schemes.path = cached !== item.thumb ? cached : "";
@@ -190,15 +220,23 @@ ShellRoot {
         const wanted = Library.rememberedPalette(palettesFile.text(), item.path);
         palette = Math.max(0, palettes.findIndex(p => p.index === wanted));
     }
+    function findPalettes() {
+        // One at a time: the answer belongs to the picture it was started for.
+        if (!item || palettes.length || paletteScan.running || item.path === paletteScan.asked) return;
+        paletteScan.asked = item.path;
+        paletteScan.running = true;
+    }
     Process {
         id: paletteScan
-        property string wanted
-        command: ["bash", root.backend + "/wallpaper-colours.sh", wanted]
-        stdout: StdioCollector {
-            onStreamFinished: if (root.item && root.item.path === paletteScan.wanted && text) {
-                root.palettes = Library.palettes(text);
+        property string asked
+        command: ["bash", root.backend + "/wallpaper-colours.sh", asked]
+        stdout: StdioCollector { id: found }
+        onExited: {
+            if (root.item && root.item.path === asked && found.text) {
+                root.palettes = Library.palettes(found.text);
                 root.choosePalette();
             }
+            root.findPalettes(); // the page has moved on since
         }
     }
     function turnPalette(by) {
