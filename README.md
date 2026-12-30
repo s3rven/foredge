@@ -4,13 +4,14 @@ A full-screen wallpaper picker for Wayland. Your library is a book lying open ov
 the desktop: the wallpaper in front is at its real size and place, the rest fan out
 to both sides, down to page edges in their own colours. Nothing changes until Enter.
 
-![Leafing through wallpapers, choosing a theme colour, finding a live one and setting it](docs/demo.webp)
+![The picker opens around the current wallpaper; leafing, choosing a theme colour, folding a corner, searching for "field" and setting a painting](docs/demo.avif)
 
 The *fore-edge* is the edge of a book where the pages open. Painters used to hide
 pictures there that only show when the pages are fanned.
 
 - **No toolbar.** The front page's edge is drawn in the theme colours that image
   offers. The long piece is the one you get.
+- **A ribbon marks the wallpaper you have now**, however far you have leafed.
 - **Live wallpapers play** in the page, silent, before you choose them.
 - **Runs only while open.** No daemon, nothing drawn while it waits for you.
 
@@ -53,6 +54,7 @@ pictures; you can already leaf through them meanwhile. A list of 5000 opens in 0
 | Ctrl + F | favourite: folds the corner |
 | Ctrl + G | variants of this picture, and back |
 | Ctrl + R | random page |
+| Ctrl + B | back to the ribbon: the wallpaper you have now |
 | Ctrl + I | name, folder and size |
 | Ctrl + O | show the file |
 | Delete twice, Ctrl + Z | to the trash, and back |
@@ -102,4 +104,7 @@ ui/shaders/build.sh     # after editing a shader
 ```
 
 Slanted previews are also a view in [skwd-wall](https://github.com/liixini/skwd-wall),
-which does far more. Foredge shares no code with it. MIT.
+which does far more. Foredge shares no code with it.
+
+The paintings in the demo are public domain, from
+[The Met's open collection](https://www.metmuseum.org/about-the-met/policies-and-documents/open-access). MIT.
