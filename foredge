@@ -57,7 +57,7 @@ case "$command" in
     open) open_picker ;;
     set)
         [ $# -eq 1 ] || { usage >&2; exit 2; }
-        [ -f "$1" ] && [ -r "$1" ] || fail "Not a readable file: $1" 66
+        if [ ! -f "$1" ] || [ ! -r "$1" ]; then fail "Not a readable file: $1" 66; fi
         apply "$1" ;;
     random)
         chosen=$(WALLPAPER_PICKER_CACHE_ONLY=1 bash "$root/lib/scan-wallpapers.sh" | python3 "$root/lib/pick-random.py") \
