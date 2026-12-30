@@ -55,7 +55,7 @@ ShellRoot {
         printErrors: false
         watchChanges: true
         onFileChanged: reload()
-        onLoaded: if (root.leaving) root.landed()
+        onLoaded: if (root.leaving) root.landed(); else root.onDesktop = text().trim()
     }
 
     // The last scan opens the book at once; the new one replaces it if anything changed.
@@ -377,7 +377,7 @@ ShellRoot {
         }
         if (saying === "keys") return [["← →", "turn the page"], ["Ctrl ← →", "next colour"], ["↑ ↓", "theme colour"], ["letters", "search"], ["Tab", "folders"],
             ["Space", "the picture alone"], ["Ctrl F", "favourite"], ["Ctrl G", "variants"], ["Ctrl R", "random"],
-            ["Ctrl I", "about it"], ["Ctrl O", "show the file"], ["Delete", "trash"], ["Enter", "set it"]].map(([key, does]) => line(key, does, 24));
+            ["Ctrl B", "back to the bookmark"], ["Ctrl I", "about it"], ["Ctrl O", "show the file"], ["Delete", "trash"], ["Enter", "set it"]].map(([key, does]) => line(key, does, 24));
         if (!query) return [];
         const w = item;
         return missed || !w ? [line(query, "no match", 64, theme.error)]
@@ -391,6 +391,16 @@ ShellRoot {
         while (items[to + by] && items[to + by].group === item.group) to += by;
         if (items[to + by]) go(to + by);
         else go(to);
+    }
+    // Back to the page with the ribbon: the one on the desktop.
+    readonly property int marked: { const path = onDesktop; return items.findIndex(w => w.path === path); }
+    property string onDesktop: ""
+    function goBack() {
+        settle();
+        if (marked < 0 && !leaving) { // not among these pages: all of them, then
+            query = ""; missed = false; everywhere = false; stacked = false; row = 0;
+            swap(rows[0].items, onDesktop);
+        } else go(marked);
     }
     function shuffle() {
         settle();
@@ -511,6 +521,7 @@ ShellRoot {
                     if (ctrl && event.key === Qt.Key_R) root.shuffle();
                     else if (ctrl && event.key === Qt.Key_F) root.star();
                     else if (ctrl && event.key === Qt.Key_G) root.openStack();
+                    else if (ctrl && event.key === Qt.Key_B) root.goBack();
                     else if (ctrl && event.key === Qt.Key_I) root.about();
                     else if (ctrl && event.key === Qt.Key_O) root.reveal();
                     else if (ctrl && event.key === Qt.Key_Z) root.unbin();
@@ -581,6 +592,7 @@ ShellRoot {
                 turning: swell.running
                 onPicked: at => root.pickPalette(at)
             }
+            Ribbon { book: blades; page: root.marked; color: root.theme.accent }
             Words {
                 id: words
                 book: blades

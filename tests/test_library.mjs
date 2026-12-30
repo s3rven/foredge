@@ -38,6 +38,10 @@ assert.deepEqual(plain(items.map((w) => [w.name, w.group, w.title])), [
   ["no-colour.png", "neutral", "No Colour"],
 ], "colour order, families and readable names");
 assert.equal(at("wallhaven-abc123.jpg").resolution, "3840x2160");
+const titled = (name) => plain(ui.parse(`/w/${name}\t${name}\t/t/x.jpg\t0\t#102040\tSea\t1\t12\n`, "", dir))[0].title;
+assert.equal(titled("wheat-field-with-cypresses.jpg"), "Wheat Field with Cypresses");
+assert.equal(titled("the_road-to__nowhere.png"), "The Road to Nowhere", "a small word is large at the start");
+assert.equal(titled("-late-night.png"), "Late Night");
 assert.deepEqual(plain(items.filter((w) => w.live).map((w) => w.name)), ["rain.mp4"]);
 
 assert.deepEqual(names(ui.collapse(items)), ["red_road.jpg", "night-snow-red-v2.png", "old-tree.jpg", "teal b.png", "wallhaven-abc123.jpg", "rain.mp4", "lavender.png", "fyfx4t95fn9h1.jpg", "dim.png", "no-colour.png"], "a stack shows the variant on the desktop");

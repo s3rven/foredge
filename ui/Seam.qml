@@ -37,10 +37,18 @@ Item {
                 height: on ? seam.height - (seam.palettes.length - 1) * (seam.piece + seam.gap) : seam.piece + seam.gap
                 Behavior on height { NumberAnimation { duration: 340; easing.type: Easing.OutQuint } }
                 Rectangle {
-                    width: over.hovered ? 18 : seam.turning ? (part.on ? 18 : 9) : part.on ? 6 : 4
+                    width: over.hovered ? 22 : seam.turning ? (part.on ? 22 : 9) : part.on ? 6 : 4
                     height: parent.height - seam.gap
                     color: part.modelData.primary
                     antialiasing: true
+                    // Wide, it shows the rest of the theme too: second colour and background.
+                    Row {
+                        anchors { right: parent.right; top: parent.top; bottom: parent.bottom }
+                        opacity: Math.max(0, Math.min(1, (parent.width - 9) / 8))
+                        visible: opacity > 0
+                        Rectangle { width: 5; height: parent.height; color: part.modelData.tertiary; antialiasing: true }
+                        Rectangle { width: 5; height: parent.height; color: part.modelData.surface; antialiasing: true }
+                    }
                     Behavior on width { NumberAnimation { duration: 260; easing.type: Easing.OutQuint } }
                 }
                 HoverHandler { id: over; cursorShape: Qt.PointingHandCursor }

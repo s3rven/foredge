@@ -19,6 +19,9 @@ function familyOf(hex) {
     return band ? band[0] : "red";
 }
 
+// Words a title keeps small, unless it starts with one.
+const SMALL = new Set("a an and as at by for from in into of on or over the to under with".split(" "));
+
 function readableName(name) {
     const base = name.replace(/\.(jpe?g|png|webp|mp4|webm|mkv)$/i, "").replace(/[-_]?[0-9a-f]{16,}$/i, "");
     if (/^wallhaven-[a-z0-9]{6}$/i.test(base)) return "";
@@ -26,7 +29,8 @@ function readableName(name) {
     if (/^(IMG|DSC|PXL|wp)[\s_-]?\d/i.test(base)) return "";
     if (/^[a-z0-9]+$/i.test(base.replace(/_p\d+$/, "")) && /\d/.test(base)) return "";
     if (base.replace(/[^a-z]/gi, "").length < 3) return "";
-    return base.replace(/[-_]+/g, " ").replace(/\b\w/g, c => c.toUpperCase());
+    return base.replace(/[-_]+/g, " ").trim().split(/\s+/)
+        .map((word, i) => i > 0 && SMALL.has(word) ? word : word[0].toUpperCase() + word.slice(1)).join(" ");
 }
 
 // Lower case and without accents, so "meza" finds "Meža".

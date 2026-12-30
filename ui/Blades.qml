@@ -212,7 +212,8 @@ Item {
                 property real highAspect: playing ? blades.width / blades.height : high.implicitWidth / Math.max(1, high.implicitHeight)
                 property real focus_: hasHigh || playing ? 1 : 0
                 Behavior on focus_ { enabled: blades.ready; NumberAnimation { duration: 280; easing.type: Easing.OutCubic } }
-                property real sharp: focus_ * Math.min(1, blade.front * 1.4)
+                // The pages beside the front are decoded too; further out they go soft.
+                property real sharp: focus_ * Math.max(0, Math.min(1, 2 - Math.abs(blade.away)))
                 property real lean: blades.lean
                 property vector2d screen: Qt.vector2d(blades.width, blades.height)
                 property vector4d box: Qt.vector4d(blade.x, 0, blade.width, blade.height)
